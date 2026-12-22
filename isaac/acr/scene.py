@@ -1,0 +1,50 @@
+"""맵과 로봇을 불러와 씬을 만든다. 메모리에서만 만들므로 USD 원본은 바뀌지 않는다."""
+import omni.usd
+from pxr import Gf, Usd, UsdGeom, UsdLux, UsdPhysics
+
+
+def build_scene(app, cfg):
+    ctx = omni.usd.get_context()
+    ctx.new_stage()
+    app.update()
+    stage = ctx.get_stage()
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    UsdGeom.SetStageMetersPerUnit(stage, 1.0)
+    UsdPhysics.SetStageKilogramsPerUnit(stage, 1.0)
+    stage.SetTimeCodesPerSecond(60)
+    stage.SetStartTimeCode(0)
+    stage.SetEndTimeCode(1_000_000)   # 재생 시간이 처음으로 되돌아가지 않게 길게 잡음
+    stage.GetRootLayer().subLayerPaths.append(cfg["settings"]["map"])
+
+    for name, r in cfg["robots"].items():
+        add_robot(stage, name, cfg["types"][r["type"]], r["start"])
+
+    if not any(p.HasAPI(UsdLux.LightAPI) for p in stage.Traverse()):
+        UsdLux.DomeLight.Define(stage, "/World/DomeLight").CreateIntensityAttr(1000.0)
+
+    for _ in range(5):
+        app.update()
+    while ctx.get_stage_loading_status()[2] > 0:
+        app.update()
+    set_camera()
+    return stage
+
+
+def add_robot(stage, name, rtype, start):
+    # src 변수를 유지해야 Prim 을 검사하는 동안 스테이지가 닫히지 않는다
+    src = Usd.Stage.Open(rtype["usd"])
+    if not src.GetPrimAtPath(rtype["prim"]):
+        raise ValueError(f"{rtype['usd']} 안에 {rtype['prim']} 이 없습니다")
+    x, y, yaw = start
+    xf = UsdGeom.Xform.Define(stage, f"/World/{name}")
+    xf.GetPrim().GetReferences().AddReference(rtype["usd"], rtype["prim"])
+    xf.AddTranslateOp().Set(Gf.Vec3d(x, y, 0.0))
+    xf.AddRotateZOp().Set(float(yaw))
+
+
+def set_camera():
+    try:
+        from isaacsim.core.utils.viewports import set_camera_view
+        set_camera_view(eye=[-8.0, -10.0, 10.0], target=[5.0, 2.0, 0.0])
+    except Exception as ex:
+        print("카메라 위치 설정을 건너뜁니다:", ex)
