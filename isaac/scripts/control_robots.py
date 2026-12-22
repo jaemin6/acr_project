@@ -47,10 +47,47 @@ class Robot:
 
     # --- 라이다
     def cast(self, o, d, rng):
-        pass
+        """자기 몸에 맞은 건 건너뛰고 다음 물체까지 쏜다"""
+        start = 0.0
+        for _ in range(12):
+            h = self.env.raycast(o + d * start, d, rng - start)
+            if h is None:
+                return None
+            dist, path = h
+            if path.startswith(self.root):
+                start += dist + 0.05
+                if start >= rng:
+                    return None
+                continue
+            return start + dist
+        return None
 
     def scan(self):
-        pass
+        c = self.cfg
+        inv = self.env.pose(self.base).GetInverse()
+        f = b = INF
+        pts = []
+        for L in self.lidars:
+            lm = self.env.pose(L["path"])
+            o = lm.ExtractTranslation()
+            bx = lm.TransformDir(Gf.Vec3d(1, 0, 0)).GetNormalized()
+            by = lm.TransformDir(Gf.Vec3d(0, 1, 0)).GetNormalized()
+            n = int(L["fov"] / L["res"]) + 1
+            for i in range(n):
+                a = math.radians(-L["fov"] / 2 + i * L["res"])
+                d = bx * math.cos(a) + by * math.sin(a)
+                dist = self.cast(o, d, L["range"])
+                if dist is None:
+                    continue
+                p = o + d * dist
+                pts.append(p)
+                r = inv.Transform(p)
+                if abs(r[1]) <= c["half_w"] + SIDE_MARGIN:
+                    if r[0] > c["front"]:
+                        f = min(f, r[0] - c["front"])
+                    elif r[0] < -c["back"]:
+                        b = min(b, -r[0] - c["back"])
+        self.clear_f, self.clear_b, self.hits = f, b, pts
 
     # --- 명령 만들기
     def pose2d(self):
@@ -95,10 +132,25 @@ class IsaacEnv:
         return UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
 
     def lidars(self, base):
-        pass
+        out = []
+        for ch in self.stage.GetPrimAtPath(base).GetChildren():
+            if not ch.GetName().startswith("scan_"):
+                continue
+
+            def g(n, dflt):
+                a = ch.GetAttribute(n)
+                v = a.Get() if a else None
+                return float(v) if v is not None else dflt
+            out.append(dict(path=str(ch.GetPath()), fov=g("lidar:fovDeg", 270.0),
+                            range=g("lidar:rangeM", 10.0), res=max(g("lidar:resDeg", 2.0), 0.5)))
+        return out
 
     def raycast(self, o, d, dist):
-        pass
+        c = self.carb
+        h = self.sq.raycast_closest(c.Float3(o[0], o[1], o[2]), c.Float3(d[0], d[1], d[2]), float(dist))
+        if not h or not h.get("hit", True):
+            return None
+        return float(h["distance"]), str(h.get("collision", ""))
 
     def set_wheels(self, root, left, right):
         # 세션 레이어에 기록하므로 저장되는 USD 파일은 바뀌지 않습니다
