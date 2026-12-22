@@ -1,23 +1,35 @@
-# RS6-DX 근사 모델 - 3단계: 물리 재질, 질량, 무게중심, 충돌체 추가 (드라이브/리미트 제외)
-# Isaac Sim: 새 빈 스테이지(File > New)에서 실행 후 Play를 눌러 안정성 확인
+# RS6-DX 근사 모델 생성 (Isaac Sim: Window > Script Editor 에서 실행 후 Play)
+# 새 빈 스테이지(File > New)에서 실행하세요.
+# 충돌체는 본체, 바퀴, 보조바퀴만 있습니다. 마스트와 포크는 눈에 보이기만 합니다.
 import math
 from pxr import Usd, UsdGeom, UsdPhysics, UsdShade, Gf, Sdf, Vt
 
-# ===== 로봇 설정값 및 치수 =====
+# ===== 로봇 설정값에서 확인 (matrix_rs6_dx_v40.yaml) =====
 FOOTPRINT = [(0.9, 0.0), (0.886, 0.156), (0.846, 0.308), (0.779, 0.45), (0.748, 0.47),
              (0.0, 0.47), (-0.748, 0.47), (-0.779, 0.45), (-0.846, 0.308),
              (-0.886, 0.156), (-0.9, 0.0), (-0.886, -0.156), (-0.846, -0.308),
              (-0.779, -0.45), (-0.748, -0.47), (0.0, -0.47), (0.748, -0.47),
              (0.779, -0.45), (0.846, -0.308), (0.886, -0.156)]
-TRACK = 0.62
-GANTRY_MIN = 0.4
-LIDARS = [((0.703, -0.428), -0.576), ((-0.703, 0.428), 2.565)]
-WHEEL_D, WHEEL_W = 0.165, 0.04
+TRACK = 0.62                      # wheel_dist
+GANTRY = (0.4, 6.1)               # gantry_lift 범위 (m), 최대속도 0.5 m/s
+FORK_ROTATE = (-0.18, 3.32)       # rad
+FORK_LENGTH = (0.0, 1.57)         # m   ※ 파일 순서로 추정, 확인 필요
+FORK_WIDTH = (0.33, 0.49)         # m
+SUPPORT_MAX = 0.23                # left/right_support 이동량 (m)
+LIDARS = [((0.703, -0.428), -0.576), ((-0.703, 0.428), 2.565)]  # URDF
+# ===== 임시 가정값 (실측 후 수정) =====
+WHEEL_D, WHEEL_W = 0.165, 0.04    # 타 기종 설정값을 빌림
 BODY_TOP, CLEARANCE = 0.25, 0.03
 CASTER_R = 0.03
 MAST_X, MAST_DEPTH, MAST_WIDTH, MAST_H = 0.0, 0.15, 0.50, 6.3
-FORK_GAP = 0.40
-MASS_BASE, COM_Z = 250.0, 0.30
+MASS_BASE, COM_Z = 250.0, 0.30    # 무게중심을 낮게 줘서 전도를 막음
+# ===== 시험 동작 =====
+DRIVE_V = 0.3        # m/s
+GANTRY_H = 3.0       # m
+ROTATE_RAD = 1.57    # rad (옆으로 90도)
+FORK_EXT = 0.8       # m
+FORK_GAP = 0.40      # m
+SUPPORT_EXT = 0.0    # m
 
 try:
     import omni.usd
@@ -115,14 +127,27 @@ def joint(cls, name, parent, child, pos0, axis):
     return j
 
 
-# ===== 바닥 =====
+def drive(j, kind, stiffness, damping, max_force, pos=0.0, vel=0.0):
+    d = UsdPhysics.DriveAPI.Apply(j.GetPrim(), kind)
+    d.CreateTypeAttr("force")
+    d.CreateStiffnessAttr(stiffness)
+    d.CreateDampingAttr(damping)
+    d.CreateMaxForceAttr(max_force)
+    d.CreateTargetPositionAttr(pos)
+    d.CreateTargetVelocityAttr(vel)
+
+
+def limits(j, lo, hi):
+    j.CreateLowerLimitAttr(lo)
+    j.CreateUpperLimitAttr(hi)
+
+
+# 바닥
 box("/World/Ground", (30, 30, 0.1), (0, 0, -0.05), (0.6, 0.6, 0.6), collide=True)
 
-# ===== 아티큘레이션 루트 =====
+# 본체
 robot = UsdGeom.Xform.Define(stage, "/World/RS6")
 UsdPhysics.ArticulationRootAPI.Apply(robot.GetPrim())
-
-# ===== 1. 본체 (Base) =====
 base = link("base_link", (0, 0, 0), MASS_BASE)
 UsdPhysics.MassAPI(stage.GetPrimAtPath(base)).CreateCenterOfMassAttr(Gf.Vec3f(0, 0, COM_Z))
 prism(base + "/body", FOOTPRINT, CLEARANCE, BODY_TOP, (0.85, 0.85, 0.85))
@@ -143,36 +168,50 @@ for i, ((lx, ly), yaw) in enumerate(LIDARS):
     cyl.AddRotateZOp().Set(math.degrees(yaw))
     cyl.CreateDisplayColorAttr([Gf.Vec3f(1, 0.5, 0)])
 
-# ===== 2. 구동 바퀴 (Wheels) =====
+# 구동 바퀴
 r = WHEEL_D / 2
 for name, sy in (("left_wheel", 1), ("right_wheel", -1)):
     pos = (0, sy * TRACK / 2, r)
     w = link(name, pos, 4.0)
     cylinder(w + "/tire", r, WHEEL_W, "Y", (0, 0, 0), (0.05, 0.05, 0.05), collide=True)
-    joint(UsdPhysics.RevoluteJoint, name + "_joint", base, w, pos, "Y")
+    j = joint(UsdPhysics.RevoluteJoint, name + "_joint", base, w, pos, "Y")
+    drive(j, "angular", 0.0, 200.0, 200.0, vel=math.degrees(DRIVE_V / r))
 
-# ===== 3. 좌우 지지대 (Supports) =====
+# 좌우 지지대 (바닥 근처에서 옆으로 나옴)
 for name, sy in (("left_support", 1), ("right_support", -1)):
     pos = (MAST_X, sy * 0.45, 0.14)
     s = link(name, pos, 3.0)
     box(s + "/arm", (0.12, 0.30, 0.06), (0, sy * 0.15, 0), (0.9, 0.3, 0.1))
-    joint(UsdPhysics.PrismaticJoint, name + "_joint", base, s, pos, "Y")
+    j = joint(UsdPhysics.PrismaticJoint, name + "_joint", base, s, pos, "Y")
+    if sy > 0:
+        limits(j, 0.0, SUPPORT_MAX)
+        drive(j, "linear", 5e4, 5e3, 5e3, pos=SUPPORT_EXT)
+    else:
+        limits(j, -SUPPORT_MAX, 0.0)
+        drive(j, "linear", 5e4, 5e3, 5e3, pos=-SUPPORT_EXT)
 
-# ===== 4. 갠트리 승강대 (Gantry Lift) =====
-car = link("gantry_carriage", (MAST_X, 0, GANTRY_MIN), 30.0)
+# 갠트리 승강대
+gz0 = GANTRY[0]
+car = link("gantry_carriage", (MAST_X, 0, gz0), 30.0)
 box(car + "/frame", (0.35, 0.70, 0.12), (0, 0, 0), (0.2, 0.2, 0.2))
-joint(UsdPhysics.PrismaticJoint, "gantry_lift", base, car, (MAST_X, 0, GANTRY_MIN), "Z")
+j = joint(UsdPhysics.PrismaticJoint, "gantry_lift", base, car, (MAST_X, 0, gz0), "Z")
+limits(j, 0.0, GANTRY[1] - gz0)
+drive(j, "linear", 2e5, 2e4, 3e4, pos=GANTRY_H - gz0)
 
-# ===== 5. 포크 회전 (Fork Rotate) =====
-rot = link("fork_rotate", (MAST_X, 0, GANTRY_MIN + 0.08), 10.0)
+# 포크 회전
+rot = link("fork_rotate", (MAST_X, 0, gz0 + 0.08), 10.0)
 cylinder(rot + "/disc", 0.25, 0.04, "Z", (0, 0, 0), (1, 0.6, 0))
-joint(UsdPhysics.RevoluteJoint, "fork_rotate", car, rot, (0, 0, 0.08), "Z")
+j = joint(UsdPhysics.RevoluteJoint, "fork_rotate", car, rot, (0, 0, 0.08), "Z")
+limits(j, math.degrees(FORK_ROTATE[0]), math.degrees(FORK_ROTATE[1]))
+drive(j, "angular", 2e4, 2e3, 2e3, pos=math.degrees(ROTATE_RAD))
 
-# ===== 6. 포크 신축 (Fork Length) =====
-fk = link("fork_length", (MAST_X, 0, GANTRY_MIN + 0.12), 8.0)
+# 포크 신축 (팔 두 개, 간격 FORK_GAP)
+fk = link("fork_length", (MAST_X, 0, gz0 + 0.12), 8.0)
 for k, sy in enumerate((1, -1)):
     box(f"{fk}/arm_{k}", (1.0, 0.03, 0.02), (0.5 + 0.1, sy * FORK_GAP / 2, 0), (1, 0.6, 0))
 box(fk + "/bridge", (0.05, FORK_GAP + 0.03, 0.02), (0.1, 0, 0), (1, 0.6, 0))
-joint(UsdPhysics.PrismaticJoint, "fork_length", rot, fk, (0, 0, 0.04), "X")
+j = joint(UsdPhysics.PrismaticJoint, "fork_length", rot, fk, (0, 0, 0.04), "X")
+limits(j, FORK_LENGTH[0], FORK_LENGTH[1])
+drive(j, "linear", 2e4, 2e3, 2e3, pos=FORK_EXT)
 
-print("RS6 3단계(물리/충돌체) 생성 완료. Play를 눌러 안정성을 확인하세요.")
+print("RS6 생성 완료. Play를 누르세요.")
