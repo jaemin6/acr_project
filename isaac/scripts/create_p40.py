@@ -12,6 +12,8 @@ LIDAR_X = 0.265                   # tf_static
 # ===== 임시 가정값 (실측 후 수정) =====
 WHEEL_D, WHEEL_W = 0.165, 0.04    # 타 기종 설정값을 빌림
 BODY_TOP, CLEARANCE = 0.25, 0.03
+LIDAR_Z = BODY_TOP + 0.05          # 라이다 높이: 몸체 위에 올려 자기 몸에 안 가리게 함
+LIDAR_FOV, LIDAR_RANGE, LIDAR_RES = 270.0, 10.0, 2.0  # 시야각(도), 최대거리(m), 각도 간격(도). 실제 사양 확인 필요
 CASTER_R = 0.03
 MASS_BASE, MASS_WHEEL, MASS_LIFT, MASS_TURN = 60.0, 2.0, 5.0, 2.0
 # ===== 시험 동작 =====
@@ -38,7 +40,7 @@ scene.CreateGravityMagnitudeAttr(9.81)
 
 
 def material(name, friction):
-    m = UsdShade.Material.Define(stage, "/World/Materials/" + name)
+    m = UsdShade.Material.Define(stage, "/World/P40/Materials/" + name)
     api = UsdPhysics.MaterialAPI.Apply(m.GetPrim())
     api.CreateStaticFrictionAttr(friction)
     api.CreateDynamicFrictionAttr(friction)
@@ -109,6 +111,12 @@ def drive(j, kind, stiffness, damping, max_force, pos=0.0, vel=0.0):
     d.CreateTargetVelocityAttr(vel)
 
 
+
+def lidar_attrs(prim):
+    """제어 스크립트가 읽는 라이다 설정값을 prim에 기록"""
+    for n, v in (("lidar:fovDeg", LIDAR_FOV), ("lidar:rangeM", LIDAR_RANGE), ("lidar:resDeg", LIDAR_RES)):
+        prim.CreateAttribute(n, Sdf.ValueTypeNames.Float).Set(float(v))
+
 # 바닥
 box("/World/Ground", (20, 20, 0.1), (0, 0, -0.05), (0.6, 0.6, 0.6))
 
@@ -124,8 +132,9 @@ for i, (sx, sy) in enumerate([(1, 1), (1, -1), (-1, 1), (-1, -1)]):
     s.CreateExtentAttr([Gf.Vec3f(-CASTER_R), Gf.Vec3f(CASTER_R)])
     finish(s, (sx * (LENGTH / 2 - 0.05), sy * (WIDTH / 2 - 0.05), CASTER_R),
            (0.1, 0.1, 0.1), slip, True)
-cylinder(base + "/scan_front", 0.03, 0.05, "Z", (LIDAR_X, 0, 0.2),
+cylinder(base + "/scan_front", 0.03, 0.05, "Z", (LIDAR_X, 0, LIDAR_Z),
          (1, 0.5, 0), collide=False)
+lidar_attrs(stage.GetPrimAtPath(base + "/scan_front"))
 
 # 구동 바퀴
 r = WHEEL_D / 2

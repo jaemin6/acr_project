@@ -102,7 +102,7 @@ scene.CreateGravityMagnitudeAttr(9.81)
 UsdGeom.Xform.Define(stage, "/World/Zone")
 
 
-def material(name, friction):  # 로봇 USD가 같은 경로를 참조하므로 이름을 바꾸지 마세요
+def material(name, friction):  # 맵(바닥, 랙)용 재질. 로봇은 자기 폴더 안에 재질을 따로 갖고 있습니다
     m = UsdShade.Material.Define(stage, "/World/Materials/" + name)
     api = UsdPhysics.MaterialAPI.Apply(m.GetPrim())
     api.CreateStaticFrictionAttr(friction)
@@ -139,6 +139,15 @@ y_min, y_max = min(ys), max(ys) + RACK_D
 fx0, fx1, fy0, fy1 = x_min - MARGIN, x_max + MARGIN, y_min - MARGIN, y_max + MARGIN
 box("/World/Zone/Floor", (fx1 - fx0, fy1 - fy0, 0.1),
     ((fx0 + fx1) / 2, (fy0 + fy1) / 2, -0.05), (0.62, 0.62, 0.64))
+
+# 외벽 (바닥 가장자리 바깥쪽에 세움. 라이다가 감지하는 대상)
+WALL_H, WALL_T = 2.5, 0.2
+wc = (0.75, 0.75, 0.78)
+box("/World/Zone/Wall_N", (fx1 - fx0 + 2 * WALL_T, WALL_T, WALL_H), ((fx0 + fx1) / 2, fy1 + WALL_T / 2, WALL_H / 2), wc)
+box("/World/Zone/Wall_S", (fx1 - fx0 + 2 * WALL_T, WALL_T, WALL_H), ((fx0 + fx1) / 2, fy0 - WALL_T / 2, WALL_H / 2), wc)
+box("/World/Zone/Wall_E", (WALL_T, fy1 - fy0, WALL_H), (fx1 + WALL_T / 2, (fy0 + fy1) / 2, WALL_H / 2), wc)
+box("/World/Zone/Wall_W", (WALL_T, fy1 - fy0, WALL_H), (fx0 - WALL_T / 2, (fy0 + fy1) / 2, WALL_H / 2), wc)
+print(f"바닥/벽 범위: x {fx0:.1f}~{fx1:.1f} m, y {fy0:.1f}~{fy1:.1f} m")
 
 # 랙 한 개 (원본). 원점은 랙 바닥 중심
 proto = UsdGeom.Xform.Define(stage, "/World/Zone/Prototypes/rack")
