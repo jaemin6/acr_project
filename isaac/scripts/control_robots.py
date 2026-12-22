@@ -374,7 +374,22 @@ class Controller:
 
 
 def start():
-    pass
+    old = getattr(builtins, "_acr_ctl", None)
+    if old is not None:
+        try:
+            old.stop()
+        except Exception as ex:
+            print("이전 제어기 정리 중 오류(무시 가능):", ex)
+    env = IsaacEnv()
+    ctl = Controller(env)
+    if not ctl.robots:
+        print("로봇(/World/P40_01, /World/RS6_01)을 찾지 못했습니다. zone_test.usd 를 열었는지 확인하세요.")
+        return None
+    ctl.start()
+    builtins._acr_ctl = ctl
+    print("로봇 제어 시작:", ", ".join(ctl.robots), "| Play 를 누르면 자동 경로로 움직입니다.")
+    print("키: 1/2 로봇선택, M 자동/수동, 방향키 주행, SPACE 정지, R 경로 재시작 (뷰포트 클릭 후)")
+    return ctl
 
 
 if not globals().get("ACR_NO_START"):
