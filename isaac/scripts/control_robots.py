@@ -14,10 +14,13 @@ TYPES = {
 }
 # 로봇별 경로. 여기에 없는 로봇은 제자리에서 대기
 ROUTES = {
-    "P40_01": [(-2.0, 40.0)],
-    "RS6_01": [(-40.0, -3.0)],
+    "P40_01": [(12.3, 1.756), (-2.0, 1.756)],   # 첫 번째 통로 왕복
+    "RS6_01": [(13.0, -3.0), (4.0, -3.0)],      # 랙 남쪽 공간 왕복
+    # 벽 앞 정지 테스트용 (목표가 맵 밖): P40_01 (-2.0, 40.0), RS6_01 (-40.0, -3.0)
 }
 SCAN_HZ = 10.0
+MANUAL_ACC = 2.0      # 수동 모드 가속 배율 (1.0 이면 자동과 같음)
+MANUAL_STATUS = True  # 수동으로 움직이는 동안 1초마다 상태 출력
 SIDE_MARGIN = 0.05
 WP_TOL = 0.15
 TURN_ONLY_ERR = 0.35
@@ -57,6 +60,7 @@ class Robot:
         self.stuck_warned = False
         self.last_pos = None
         self.wp = 0
+        self.keys.clear()
         self.msgs = {}
         self.cancelled = False
 
@@ -176,10 +180,12 @@ class Robot:
             self.msgs.pop("safety", None)
 
         # 가감속 제한
+        acc = c["acc"] * (MANUAL_ACC if self.mode == "manual" else 1.0)
+
         def ramp(cur, tgt, a_up, a_dn):
             step = (a_up if abs(tgt) > abs(cur) else a_dn) * dt
             return cur + clamp(tgt - cur, -step, step)
-        self.v = ramp(self.v, v_des, c["acc"], c["dec"])
+        self.v = ramp(self.v, v_des, acc, c["dec"])
         self.w = ramp(self.w, w_des, 3.0, 6.0)
 
         # 바퀴 속도
@@ -191,7 +197,8 @@ class Robot:
         if STUCK_WARN:
             x, y, _ = self.pose2d()
             if abs(self.v) > 0.2 and self.last_pos is not None:
-                if math.hypot(x - self.last_pos[0], y - self.last_pos[1]) < 1e-3:
+                # FPS 와 무관하게, 기준 위치에서 2 cm 이상 못 벗어난 시간을 잰다
+                if math.hypot(x - self.last_pos[0], y - self.last_pos[1]) < 0.02:
                     self.stuck_t += dt
                     if self.stuck_t > 3.0 and not self.stuck_warned:
                         self.stuck_warned = True
@@ -199,7 +206,10 @@ class Robot:
                               "바닥/벽에 걸렸거나 USD 위치 갱신(Fabric)이 꺼져 있을 수 있습니다.")
                 else:
                     self.stuck_t = 0.0
-            self.last_pos = (x, y)
+                    self.last_pos = (x, y)
+            else:
+                self.stuck_t = 0.0
+                self.last_pos = (x, y)
 
 
 # ------------------------------------------------------------------ Isaac Sim 연결
@@ -263,8 +273,22 @@ class IsaacEnv:
                 if cur is None or abs(cur - val) > 1e-3:
                     attr.Set(float(val))
 
+    def stage_changed(self):
+        import omni.usd
+        return omni.usd.get_context().get_stage() != self.stage
+
     def draw(self, pts):
-        pass
+        """라이다 감지점을 빨간 점으로 표시"""
+        if self._dd is None:
+            return
+        try:
+            self._dd.clear_points()
+            if pts:
+                self._dd.draw_points([(p[0], p[1], p[2]) for p in pts],
+                                     [(1.0, 0.1, 0.1, 1.0)] * len(pts), [6] * len(pts))
+        except Exception as ex:
+            print("라이다 표시를 끕니다:", ex)
+            self._dd = None
 
 
 # ------------------------------------------------------------------ 전체 제어기
@@ -276,6 +300,7 @@ class Controller:
         self.selected = self.order[0] if self.order else None
         self.t = 0.0
         self.playing = False
+        self._stat = None
         self._sub = self._kb_sub = None
 
     # --- 명령 API
@@ -293,6 +318,7 @@ class Controller:
 
     def set_mode(self, name, mode):
         self.robots[name].mode = mode
+        self.robots[name].keys.clear()
         print(f"[{name}] {'자동' if mode == 'auto' else '수동'} 모드")
 
     # --- 프레임 처리
@@ -315,6 +341,30 @@ class Controller:
         if SHOW_HITS and (int(self.t * SCAN_HZ) != int((self.t - dt) * SCAN_HZ)):
             self.env.draw(pts)
 
+    def status(self, now, sim_t):
+        """수동 조작 중 1초마다 FPS, 시뮬레이션 배속, 명령/실제 속도를 출력"""
+        r = self.robots.get(self.selected)
+        if not (MANUAL_STATUS and r and r.mode == "manual" and r.keys):
+            self._stat = None
+            return
+        x, y, yaw = r.pose2d()
+        s = self._stat
+        if s is None or s["r"] is not r:
+            self._stat = dict(r=r, now=now, sim=sim_t, x=x, y=y, yaw=yaw, n=0, turn=0.0)
+            return
+        s["n"] += 1
+        s["turn"] += wrap(yaw - s["yaw"])
+        s["yaw"] = yaw
+        real, sim = now - s["now"], sim_t - s["sim"]
+        if real < 1.0:
+            return
+        sim_safe = max(sim, 1e-6)
+        print(f"[{r.name}] FPS {s['n'] / real:.0f} | 배속 {sim / real:.2f} | "
+              f"전진 명령 {r.v:+.2f} 실제 {math.hypot(x - s['x'], y - s['y']) / sim_safe:.2f} m/s | "
+              f"회전 명령 {r.w:+.2f} 실제 {s['turn'] / sim_safe:+.2f} rad/s | "
+              f"여유 앞 {r.clear_f:.2f} 뒤 {r.clear_b:.2f} m")
+        self._stat = None
+
     # --- Isaac Sim 이벤트 연결
     def start(self):
         import omni.kit.app
@@ -325,13 +375,25 @@ class Controller:
         last = [time.time()]
 
         def on_update(e):
+            if self._sub is None:
+                return
+            if self.env.stage_changed():         # 다른 씬을 열었거나 main.usd 를 다시 연 경우
+                print("씬이 바뀌어 로봇 제어를 끝냅니다. control_robots.py 를 다시 실행하세요.")
+                self.env.draw([])
+                self.stop()
+                return
             now = time.time()
             try:
                 dt = float(e.payload["dt"])
             except Exception:
                 dt = now - last[0]
             last[0] = now
-            self.tick(dt, tl.is_playing())
+            if tl.is_playing():
+                self.tick(dt, True)
+                self.status(now, tl.get_current_time())
+            elif tl.is_stopped():
+                self.tick(dt, False)
+            # 일시정지(Pause) 중에는 경로와 상태를 그대로 유지
         self._sub = omni.kit.app.get_app().get_update_event_stream().create_subscription_to_pop(
             on_update, name="acr_robot_control")
 
@@ -344,9 +406,14 @@ class Controller:
             sel = self.robots.get(self.selected)
             if event.type == KT.KEY_PRESS:
                 if event.input in names and sel:
-                    sel.keys.add(names[event.input])
-                elif event.input == K.SPACE and sel:
-                    sel.keys.clear()
+                    if not tl.is_playing():
+                        print("Play 상태가 아니라서 움직이지 않습니다. 먼저 Play 를 누르세요.")
+                    elif sel.mode != "manual":
+                        print(f"[{self.selected}] 자동 모드입니다. M 을 눌러 수동으로 바꾸세요.")
+                    else:
+                        sel.keys.add(names[event.input])
+                elif event.input == K.X and sel:
+                    self.set_mode(self.selected, "manual")   # 키를 비우므로 멈춤
                 elif event.input == K.M and sel:
                     self.set_mode(self.selected, "manual" if sel.mode == "auto" else "auto")
                 elif event.input == K.R and sel:
@@ -393,7 +460,7 @@ def start():
     builtins._acr_ctl = ctl
     print("로봇 제어 시작:", ", ".join(ctl.robots), "| Play 를 누르면 자동 경로로 움직입니다.")
     print("번호:", ", ".join(f"{i + 1}={n}" for i, n in enumerate(ctl.order[:9])))
-    print("키: 1~9 로봇선택, M 자동/수동, 방향키 주행, SPACE 정지, R 경로 재시작 (뷰포트 클릭 후)")
+    print("키: 1~9 로봇선택, M 자동/수동, 방향키 주행, X 정지, R 경로 재시작 (뷰포트 클릭 후)")
     return ctl
 
 
