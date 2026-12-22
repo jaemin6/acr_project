@@ -15,6 +15,7 @@ GANTRY = (0.4, 6.1)               # gantry_lift 범위 (m), 최대속도 0.5 m/s
 FORK_ROTATE = (-0.18, 3.32)       # rad
 FORK_LENGTH = (0.0, 1.57)         # m   ※ 파일 순서로 추정, 확인 필요
 FORK_WIDTH = (0.33, 0.49)         # m
+FORK_FINGER = (0.0, 3.0)          # fork_finger. 단위 불확실(rad로 가정)
 SUPPORT_MAX = 0.23                # left/right_support 이동량 (m)
 LIDARS = [((0.703, -0.428), -0.576), ((-0.703, 0.428), 2.565)]  # URDF
 # ===== 임시 가정값 (실측 후 수정) =====
@@ -25,9 +26,10 @@ MAST_X, MAST_DEPTH, MAST_WIDTH, MAST_H = 0.0, 0.15, 0.50, 6.3
 MASS_BASE, COM_Z = 250.0, 0.30    # 무게중심을 낮게 줘서 전도를 막음
 # ===== 시험 동작 =====
 DRIVE_V = 0.3        # m/s
-GANTRY_H = 3.0       # m
-ROTATE_RAD = 1.57    # rad (옆으로 90도)
-FORK_EXT = 0.8       # m
+GANTRY_H = 1.30      # m (실제 로봇 대기값: 1.301)
+ROTATE_RAD = 0.0     # rad (실제 대기값 약 0. 옆으로 돌리려면 1.57)
+FORK_EXT = 0.0       # m (실제 대기값 약 0. 뻗으려면 0.8)
+FINGER_POS = 1.0     # 실제 대기값: 1.0
 FORK_GAP = 0.40      # m
 SUPPORT_EXT = 0.0    # m
 
@@ -37,6 +39,8 @@ try:
 except ImportError:
     stage = Usd.Stage.CreateInMemory()
 
+if stage.GetPrimAtPath("/World"):
+    stage.RemovePrim("/World")  # 다시 실행해도 겹치지 않게 초기화
 UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
 UsdGeom.SetStageMetersPerUnit(stage, 1.0)
 UsdPhysics.SetStageKilogramsPerUnit(stage, 1.0)
@@ -213,5 +217,14 @@ box(fk + "/bridge", (0.05, FORK_GAP + 0.03, 0.02), (0.1, 0, 0), (1, 0.6, 0))
 j = joint(UsdPhysics.PrismaticJoint, "fork_length", rot, fk, (0, 0, 0.04), "X")
 limits(j, FORK_LENGTH[0], FORK_LENGTH[1])
 drive(j, "linear", 2e4, 2e3, 2e3, pos=FORK_EXT)
+
+# 포크 끝 핑거 (두 팔 끝에 달린 손가락)
+for k, sy in enumerate((1, -1)):
+    fpos = (1.1, sy * FORK_GAP / 2, 0.01)
+    f = link(f"fork_finger_{k}", (MAST_X + fpos[0], sy * FORK_GAP / 2, gz0 + 0.12 + fpos[2]), 0.5)
+    box(f + "/plate", (0.03, 0.03, 0.15), (0, 0, 0.075), (0.9, 0.1, 0.1))
+    j = joint(UsdPhysics.RevoluteJoint, f"fork_finger_{k}", fk, f, fpos, "Y")
+    limits(j, math.degrees(FORK_FINGER[0]), math.degrees(FORK_FINGER[1]))
+    drive(j, "angular", 500.0, 50.0, 100.0, pos=math.degrees(FINGER_POS))
 
 print("RS6 생성 완료. Play를 누르세요.")

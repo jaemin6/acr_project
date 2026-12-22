@@ -25,6 +25,8 @@ try:
 except ImportError:
     stage = Usd.Stage.CreateInMemory()
 
+if stage.GetPrimAtPath("/World"):
+    stage.RemovePrim("/World")  # 다시 실행해도 겹치지 않게 초기화
 UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
 UsdGeom.SetStageMetersPerUnit(stage, 1.0)
 UsdPhysics.SetStageKilogramsPerUnit(stage, 1.0)
