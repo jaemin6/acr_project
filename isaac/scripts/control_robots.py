@@ -1,17 +1,18 @@
 # P40 / RS6 주행 제어: 자동 경로 + 키보드 수동 + 라이다 벽/장애물 정지
-# 사용법: zone_test.usd 를 연 상태에서 Script Editor 로 실행 -> Play
+# 사용법: scenes/main.usd 를 연 상태에서 Script Editor 로 실행 -> Play
 import math
 import time
 import builtins
 from pxr import Usd, UsdGeom, UsdPhysics, Gf
 
-# ===== 로봇별 설정 =====
-ROBOTS = {
-    "P40_01": dict(track=0.62, wheel_r=0.0825, half_w=0.35, front=0.32, back=0.32,
+# ===== 로봇 종류별 설정 (이름이 P40_, RS6_ 로 시작하는 로봇을 자동으로 찾음) =====
+TYPES = {
+    "P40_": dict(track=0.62, wheel_r=0.0825, half_w=0.35, front=0.32, back=0.32,
                    vmax=0.8, wmax=1.2, acc=1.0, dec=3.0, stop=0.5, slow=1.3),
-    "RS6_01": dict(track=0.62, wheel_r=0.0825, half_w=0.50, front=0.90, back=0.90,
+    "RS6_": dict(track=0.62, wheel_r=0.0825, half_w=0.50, front=0.90, back=0.90,
                    vmax=0.5, wmax=0.6, acc=0.5, dec=2.0, stop=0.6, slow=1.5),
 }
+# 로봇별 경로. 여기에 없는 로봇은 제자리에서 대기
 ROUTES = {
     "P40_01": [(-2.0, 40.0)],
     "RS6_01": [(-40.0, -3.0)],
@@ -74,7 +75,7 @@ class Robot:
             if h is None:
                 return None
             dist, path = h
-            if path.startswith(self.root):
+            if path.startswith(self.root + "/"):
                 start += dist + 0.05
                 if start >= rng:
                     return None
@@ -221,8 +222,11 @@ class IsaacEnv:
             except Exception:
                 self._dd = None
 
-    def exists(self, path):
-        return self.stage.GetPrimAtPath(path).IsValid()
+    def find_robots(self):
+        """/World 아래에서 {이름: 종류별 설정} 을 이름순으로 찾는다"""
+        world = self.stage.GetPrimAtPath("/World")
+        names = sorted(p.GetName() for p in world.GetChildren()) if world else []
+        return {n: cfg for n in names for k, cfg in TYPES.items() if n.startswith(k)}
 
     def pose(self, path):
         prim = self.stage.GetPrimAtPath(path)
@@ -267,8 +271,7 @@ class IsaacEnv:
 class Controller:
     def __init__(self, env):
         self.env = env
-        self.robots = {n: Robot(env, n, cfg, ROUTES.get(n, [])) for n, cfg in ROBOTS.items()
-                       if env.exists("/World/" + n)}
+        self.robots = {n: Robot(env, n, cfg, ROUTES.get(n, [])) for n, cfg in env.find_robots().items()}
         self.order = list(self.robots)
         self.selected = self.order[0] if self.order else None
         self.t = 0.0
@@ -334,6 +337,7 @@ class Controller:
 
         K = carb.input.KeyboardInput
         KT = carb.input.KeyboardEventType
+        nums = {getattr(K, f"KEY_{i + 1}"): i for i in range(9)}
         names = {K.UP: "UP", K.DOWN: "DOWN", K.LEFT: "LEFT", K.RIGHT: "RIGHT"}
 
         def on_key(event, *args):
@@ -348,8 +352,8 @@ class Controller:
                 elif event.input == K.R and sel:
                     self.restart(self.selected)
                     print(f"[{self.selected}] 자동 경로를 처음부터 다시 시작")
-                elif event.input in (K.KEY_1, K.KEY_2):
-                    i = 0 if event.input == K.KEY_1 else 1
+                elif event.input in nums:
+                    i = nums[event.input]
                     if i < len(self.order):
                         self.selected = self.order[i]
                         print(f"조종 로봇: {self.selected}")
@@ -383,12 +387,13 @@ def start():
     env = IsaacEnv()
     ctl = Controller(env)
     if not ctl.robots:
-        print("로봇(/World/P40_01, /World/RS6_01)을 찾지 못했습니다. zone_test.usd 를 열었는지 확인하세요.")
+        print("로봇(/World/P40_*, /World/RS6_*)을 찾지 못했습니다. scenes/main.usd 를 열었는지 확인하세요.")
         return None
     ctl.start()
     builtins._acr_ctl = ctl
     print("로봇 제어 시작:", ", ".join(ctl.robots), "| Play 를 누르면 자동 경로로 움직입니다.")
-    print("키: 1/2 로봇선택, M 자동/수동, 방향키 주행, SPACE 정지, R 경로 재시작 (뷰포트 클릭 후)")
+    print("번호:", ", ".join(f"{i + 1}={n}" for i, n in enumerate(ctl.order[:9])))
+    print("키: 1~9 로봇선택, M 자동/수동, 방향키 주행, SPACE 정지, R 경로 재시작 (뷰포트 클릭 후)")
     return ctl
 
 
