@@ -69,7 +69,44 @@ def split():
 
 
 def main():
-    pass
+    need = [ROOT + "/scenes/" + usd for usd, _ in TYPES.values()]
+    if not os.path.exists(MAIN):
+        need.append(SRC)
+    missing = [os.path.normpath(f) for f in need if not os.path.isfile(f)]
+    bad = [a[0] for a in ADD if not type_of(a[0])]
+    if missing or bad:
+        print("[중단] 없는 파일:", missing, "/ 잘못된 로봇 이름:", bad)
+        return
+    for usd, prim in TYPES.values():
+        robot = Usd.Stage.Open(ROOT + "/scenes/" + usd)
+        if not robot.GetPrimAtPath(prim):
+            print(f"[중단] {usd} 안에 {prim} 이 없습니다")
+            return
+
+    if os.path.exists(MAIN):
+        print("main.usd 가 이미 있음: 새 로봇만 추가")
+        stage = Usd.Stage.Open(MAIN)
+    elif os.path.exists(MAP):
+        print("[중단] main.usd 는 없는데 warehouse_map.usd 가 있습니다. 확인 후 이름을 바꾸고 다시 실행하세요:", MAP)
+        return
+    else:
+        stage = split()
+
+    stage.SetEditTarget(stage.GetRootLayer())
+    for name, x, y, yaw in ADD:
+        if stage.GetPrimAtPath("/World/" + name):
+            print("이미 있음:", name)
+            continue
+        xf = UsdGeom.Xform.Define(stage, "/World/" + name)
+        xf.GetPrim().GetReferences().AddReference(*type_of(name))
+        xf.AddTranslateOp().Set(Gf.Vec3d(x, y, 0.0))
+        xf.AddRotateZOp().Set(yaw)
+        print("추가:", name, (x, y), yaw)
+    stage.Save()
+
+    scenes = [str(p.GetPath()) for p in stage.Traverse() if p.IsA(UsdPhysics.Scene)]
+    print("완료:", MAIN)
+    print("로봇:", robots_in(stage), "| PhysicsScene:", scenes)
 
 
 main()
