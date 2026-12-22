@@ -314,10 +314,63 @@ class Controller:
 
     # --- Isaac Sim 이벤트 연결
     def start(self):
-        pass
+        import omni.kit.app
+        import omni.timeline
+        import carb.input
+        import omni.appwindow
+        tl = omni.timeline.get_timeline_interface()
+        last = [time.time()]
+
+        def on_update(e):
+            now = time.time()
+            try:
+                dt = float(e.payload["dt"])
+            except Exception:
+                dt = now - last[0]
+            last[0] = now
+            self.tick(dt, tl.is_playing())
+        self._sub = omni.kit.app.get_app().get_update_event_stream().create_subscription_to_pop(
+            on_update, name="acr_robot_control")
+
+        K = carb.input.KeyboardInput
+        KT = carb.input.KeyboardEventType
+        names = {K.UP: "UP", K.DOWN: "DOWN", K.LEFT: "LEFT", K.RIGHT: "RIGHT"}
+
+        def on_key(event, *args):
+            sel = self.robots.get(self.selected)
+            if event.type == KT.KEY_PRESS:
+                if event.input in names and sel:
+                    sel.keys.add(names[event.input])
+                elif event.input == K.SPACE and sel:
+                    sel.keys.clear()
+                elif event.input == K.M and sel:
+                    self.set_mode(self.selected, "manual" if sel.mode == "auto" else "auto")
+                elif event.input == K.R and sel:
+                    self.restart(self.selected)
+                    print(f"[{self.selected}] 자동 경로를 처음부터 다시 시작")
+                elif event.input in (K.KEY_1, K.KEY_2):
+                    i = 0 if event.input == K.KEY_1 else 1
+                    if i < len(self.order):
+                        self.selected = self.order[i]
+                        print(f"조종 로봇: {self.selected}")
+            elif event.type == KT.KEY_RELEASE and event.input in names:
+                for r in self.robots.values():
+                    r.keys.discard(names[event.input])
+            return True
+        self._kb = omni.appwindow.get_default_app_window().get_keyboard()
+        self._iface = carb.input.acquire_input_interface()
+        self._kb_sub = self._iface.subscribe_to_keyboard_events(self._kb, on_key)
+
+        for r in self.robots.values():           # 저장된 USD 의 기본 속도를 0 으로 덮어씀
+            self.env.set_wheels(r.root, 0.0, 0.0)
 
     def stop(self):
-        pass
+        if self._sub is not None:
+            self._sub.unsubscribe() if hasattr(self._sub, "unsubscribe") else None
+            self._sub = None
+        if self._kb_sub is not None:
+            self._iface.unsubscribe_to_keyboard_events(self._kb, self._kb_sub)
+            self._kb_sub = None
 
 
 def start():
