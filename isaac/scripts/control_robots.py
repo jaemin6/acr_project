@@ -266,21 +266,51 @@ class IsaacEnv:
 # ------------------------------------------------------------------ 전체 제어기
 class Controller:
     def __init__(self, env):
-        pass
+        self.env = env
+        self.robots = {n: Robot(env, n, cfg, ROUTES.get(n, [])) for n, cfg in ROBOTS.items()
+                       if env.exists("/World/" + n)}
+        self.order = list(self.robots)
+        self.selected = self.order[0] if self.order else None
+        self.t = 0.0
+        self.playing = False
+        self._sub = self._kb_sub = None
 
     # --- 명령 API
     def goto(self, name, points):
-        pass
+        r = self.robots[name]
+        r.route, r.wp, r.mode, r.cancelled = list(points), 0, "auto", False
+        r.msgs.clear()
 
     def restart(self, name=None):
-        pass
+        for n, r in self.robots.items():
+            if name in (None, n):
+                r.wp, r.mode, r.cancelled = 0, "auto", False
+                r.msgs.clear()
+                r.blocked_t = 0.0
 
     def set_mode(self, name, mode):
-        pass
+        self.robots[name].mode = mode
+        print(f"[{name}] {'자동' if mode == 'auto' else '수동'} 모드")
 
     # --- 프레임 처리
     def tick(self, dt, playing):
-        pass
+        if not playing:
+            if self.playing:                      # Stop 이 눌린 순간
+                for r in self.robots.values():
+                    r.reset()
+                    self.env.set_wheels(r.root, 0.0, 0.0)
+                self.env.draw([])
+            self.playing = False
+            return
+        self.playing = True
+        dt = clamp(dt, 1e-4, 0.1)
+        self.t += dt
+        pts = []
+        for r in self.robots.values():
+            r.step(dt, self.t)
+            pts += r.hits
+        if SHOW_HITS and (int(self.t * SCAN_HZ) != int((self.t - dt) * SCAN_HZ)):
+            self.env.draw(pts)
 
     # --- Isaac Sim 이벤트 연결
     def start(self):
