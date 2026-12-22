@@ -27,11 +27,11 @@ INF = float("inf")
 
 
 def wrap(a):
-    pass
+    return (a + math.pi) % (2 * math.pi) - math.pi
 
 
 def clamp(x, lo, hi):
-    pass
+    return max(lo, min(hi, x))
 
 
 # ------------------------------------------------------------------ 로봇 한 대
@@ -70,13 +70,29 @@ class Robot:
 # ------------------------------------------------------------------ Isaac Sim 연결
 class IsaacEnv:
     def __init__(self):
-        pass
+        import omni.usd
+        import carb
+        from omni.physx import get_physx_scene_query_interface
+        self.carb = carb
+        self.stage = omni.usd.get_context().get_stage()
+        self.sq = get_physx_scene_query_interface()
+        self._dd = None
+        if SHOW_HITS:
+            try:
+                try:
+                    from isaacsim.util.debug_draw import _debug_draw
+                except ImportError:
+                    from omni.isaac.debug_draw import _debug_draw
+                self._dd = _debug_draw.acquire_debug_draw_interface()
+            except Exception:
+                self._dd = None
 
     def exists(self, path):
-        pass
+        return self.stage.GetPrimAtPath(path).IsValid()
 
     def pose(self, path):
-        pass
+        prim = self.stage.GetPrimAtPath(path)
+        return UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
 
     def lidars(self, base):
         pass
@@ -85,7 +101,14 @@ class IsaacEnv:
         pass
 
     def set_wheels(self, root, left, right):
-        pass
+        # 세션 레이어에 기록하므로 저장되는 USD 파일은 바뀌지 않습니다
+        with Usd.EditContext(self.stage, self.stage.GetSessionLayer()):
+            for side, val in (("left", left), ("right", right)):
+                prim = self.stage.GetPrimAtPath(f"{root}/joints/{side}_wheel_joint")
+                attr = UsdPhysics.DriveAPI.Get(prim, "angular").GetTargetVelocityAttr()
+                cur = attr.Get()
+                if cur is None or abs(cur - val) > 1e-3:
+                    attr.Set(float(val))
 
     def draw(self, pts):
         pass
