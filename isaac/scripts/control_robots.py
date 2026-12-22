@@ -37,13 +37,33 @@ def clamp(x, lo, hi):
 # ------------------------------------------------------------------ 로봇 한 대
 class Robot:
     def __init__(self, env, name, cfg, route):
-        pass
+        self.env, self.name, self.cfg = env, name, cfg
+        self.root = "/World/" + name
+        self.base = self.root + "/base_link"
+        self.lidars = env.lidars(self.base)
+        self.route, self.wp = list(route), 0
+        self.mode = "auto"
+        self.keys = set()
+        self.reset()
 
     def reset(self):
-        pass
+        self.v = self.w = 0.0
+        self.clear_f = self.clear_b = INF
+        self.next_scan = 0.0
+        self.hits = []
+        self.blocked_t = 0.0
+        self.stuck_t = 0.0
+        self.stuck_warned = False
+        self.last_pos = None
+        self.wp = 0
+        self.msgs = {}
+        self.cancelled = False
 
     def say(self, channel, state, text):
-        pass
+        """같은 상태 메시지를 반복 출력하지 않는다 (이동 안내와 안전 정지 안내는 따로 관리)"""
+        if self.msgs.get(channel) != state:
+            self.msgs[channel] = state
+            print(f"[{self.name}] {text}")
 
     # --- 라이다
     def cast(self, o, d, rng):
@@ -91,17 +111,94 @@ class Robot:
 
     # --- 명령 만들기
     def pose2d(self):
-        pass
+        m = self.env.pose(self.base)
+        p = m.ExtractTranslation()
+        x = m.TransformDir(Gf.Vec3d(1, 0, 0))
+        return p[0], p[1], math.atan2(x[1], x[0])
 
     def auto_cmd(self):
-        pass
+        c = self.cfg
+        if self.wp >= len(self.route):
+            if not self.cancelled:
+                self.say("nav", "done", "경로 완료 (정지)")
+            return 0.0, 0.0
+        x, y, yaw = self.pose2d()
+        gx, gy = self.route[self.wp]
+        dx, dy = gx - x, gy - y
+        dist = math.hypot(dx, dy)
+        if dist < WP_TOL:
+            self.wp += 1
+            return 0.0, 0.0
+        self.say("nav", ("go", self.wp), f"목표 ({gx:.1f}, {gy:.1f}) 로 이동")
+        err = wrap(math.atan2(dy, dx) - yaw)
+        w = clamp(2.0 * err, -c["wmax"], c["wmax"])
+        if abs(err) > 0.03 and abs(w) < 0.12:
+            w = math.copysign(0.12, err)
+        if abs(err) > TURN_ONLY_ERR:
+            return 0.0, w
+        v = min(c["vmax"], 0.8 * dist + 0.1) * max(0.0, math.cos(err))
+        return v, w
 
     def manual_cmd(self):
-        pass
+        c, k = self.cfg, self.keys
+        v = (("UP" in k) - ("DOWN" in k)) * c["vmax"]
+        w = (("LEFT" in k) - ("RIGHT" in k)) * c["wmax"]
+        return v, w
 
     # --- 매 프레임
     def step(self, dt, t):
-        pass
+        c = self.cfg
+        if t >= self.next_scan:
+            self.scan()
+            self.next_scan = t + 1.0 / SCAN_HZ
+        v_des, w_des = self.auto_cmd() if self.mode == "auto" else self.manual_cmd()
+
+        # 안전: 진행 방향 장애물
+        clear = self.clear_f if v_des > 0 else (self.clear_b if v_des < 0 else INF)
+        going_fwd = v_des > 0
+        blocked = False
+        if v_des != 0:
+            if clear <= c["stop"]:
+                v_des, blocked = 0.0, True
+            elif clear < c["slow"]:
+                ratio = (clear - c["stop"]) / (c["slow"] - c["stop"])
+                v_des = math.copysign(max(abs(v_des) * ratio, 0.1), v_des)
+        if blocked:
+            self.blocked_t += dt
+            side = "앞" if going_fwd else "뒤"
+            self.say("safety", "blocked", f"정지: {side} {clear:.2f} m 에 장애물/벽 감지")
+            if self.mode == "auto" and self.blocked_t > 1.0 and self.wp < len(self.route):
+                print(f"[{self.name}] 장애물 때문에 자동 경로를 중단합니다. (R 키 또는 ctl.restart 로 재시작)")
+                self.wp, self.cancelled = len(self.route), True
+        else:
+            self.blocked_t = 0.0
+            self.msgs.pop("safety", None)
+
+        # 가감속 제한
+        def ramp(cur, tgt, a_up, a_dn):
+            step = (a_up if abs(tgt) > abs(cur) else a_dn) * dt
+            return cur + clamp(tgt - cur, -step, step)
+        self.v = ramp(self.v, v_des, c["acc"], c["dec"])
+        self.w = ramp(self.w, w_des, 3.0, 6.0)
+
+        # 바퀴 속도
+        wl = (self.v - self.w * c["track"] / 2) / c["wheel_r"]
+        wr = (self.v + self.w * c["track"] / 2) / c["wheel_r"]
+        self.env.set_wheels(self.root, math.degrees(wl), math.degrees(wr))
+
+        # 위치가 안 바뀌는지 점검
+        if STUCK_WARN:
+            x, y, _ = self.pose2d()
+            if abs(self.v) > 0.2 and self.last_pos is not None:
+                if math.hypot(x - self.last_pos[0], y - self.last_pos[1]) < 1e-3:
+                    self.stuck_t += dt
+                    if self.stuck_t > 3.0 and not self.stuck_warned:
+                        self.stuck_warned = True
+                        print(f"[{self.name}] 경고: 속도를 줬는데 위치가 안 변합니다. "
+                              "바닥/벽에 걸렸거나 USD 위치 갱신(Fabric)이 꺼져 있을 수 있습니다.")
+                else:
+                    self.stuck_t = 0.0
+            self.last_pos = (x, y)
 
 
 # ------------------------------------------------------------------ Isaac Sim 연결
