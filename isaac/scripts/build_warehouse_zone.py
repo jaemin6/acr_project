@@ -1,6 +1,6 @@
-# 축소 창고 구역 - 2단계: 외형(Visual)만 추가 (물리 재질/충돌체/로봇 배치 제외)
-# Isaac Sim: Window > Script Editor 에서 실행 후 배치와 간격 확인
-from pxr import Usd, UsdGeom, UsdPhysics, Gf, Sdf, Vt
+# 축소 창고 구역 - 3단계: 물리 재질 및 충돌체 추가 (로봇 USD 배치 제외)
+# Isaac Sim: Window > Script Editor 에서 실행 후 Play를 눌러 물리 씬/충돌 설정 확인
+from pxr import Usd, UsdGeom, UsdPhysics, UsdShade, Gf, Sdf, Vt
 
 # ===== 도면에서 읽은 값 =====
 RACK_W, RACK_D = 1.45, 0.606      # 랙 한 칸 (x 간격 1.45 m, 깊이 0.606 m)
@@ -83,23 +83,46 @@ try:
 except ImportError:
     stage = Usd.Stage.CreateInMemory()
 
-if stage.GetPrimAtPath("/World/Zone"):
-    stage.RemovePrim("/World/Zone")  # 다시 실행해도 겹치지 않게 초기화
+for _p in ("/World/Zone", "/World/Materials"):
+    if stage.GetPrimAtPath(_p):
+        stage.RemovePrim(_p)  # 다시 실행해도 겹치지 않게 초기화 (PhysicsScene은 유지)
 
 UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
 UsdGeom.SetStageMetersPerUnit(stage, 1.0)
 UsdPhysics.SetStageKilogramsPerUnit(stage, 1.0)
 stage.SetDefaultPrim(UsdGeom.Xform.Define(stage, "/World").GetPrim())
-UsdPhysics.Scene.Define(stage, "/World/PhysicsScene")
+scene = UsdPhysics.Scene.Define(stage, "/World/PhysicsScene")
+scene.CreateGravityDirectionAttr(Gf.Vec3f(0, 0, -1))
+scene.CreateGravityMagnitudeAttr(9.81)
 UsdGeom.Xform.Define(stage, "/World/Zone")
 
 
-def box(path, size, pos, color):
+def material(name, friction):  # 로봇 USD가 같은 경로를 참조하므로 이름을 바꾸지 마세요
+    m = UsdShade.Material.Define(stage, "/World/Materials/" + name)
+    api = UsdPhysics.MaterialAPI.Apply(m.GetPrim())
+    api.CreateStaticFrictionAttr(friction)
+    api.CreateDynamicFrictionAttr(friction)
+    try:
+        from pxr import PhysxSchema
+        if friction == 0:
+            PhysxSchema.PhysxMaterialAPI.Apply(m.GetPrim()).CreateFrictionCombineModeAttr("min")
+    except ImportError:
+        pass
+    return m
+
+
+grip, slip = material("grip", 0.9), material("slip", 0.0)
+
+
+def box(path, size, pos, color, collide=True):
     c = UsdGeom.Cube.Define(stage, path)
     c.CreateSizeAttr(1.0)
     c.AddTranslateOp().Set(Gf.Vec3d(*pos))
     c.AddScaleOp().Set(Gf.Vec3f(*size))
     c.CreateDisplayColorAttr([Gf.Vec3f(*color)])
+    if collide:
+        UsdPhysics.CollisionAPI.Apply(c.GetPrim())
+        UsdShade.MaterialBindingAPI.Apply(c.GetPrim()).Bind(grip, materialPurpose="physics")
 
 
 xs = [x for x, _ in RACKS]
@@ -142,4 +165,4 @@ for i, ay in enumerate(aisles):
     box(f"/World/Zone/PPS_{i}", PPS_SIZE, (x_min - 4.0, ay, PPS_SIZE[2] / 2), (0.9, 0.3, 0.2))
     box(f"/World/Zone/Charger_{i}", CHARGER_SIZE, (x_max + 2.0, ay, CHARGER_SIZE[2] / 2), (0.2, 0.7, 0.9))
 
-print(f"구역 2단계(외형) 생성 완료: 랙 {len(RACKS)}개, 크기 {x_max - x_min:.1f} x {y_max - y_min:.1f} m.")
+print(f"구역 3단계(물리/충돌체) 생성 완료: 랙 {len(RACKS)}개, 크기 {x_max - x_min:.1f} x {y_max - y_min:.1f} m.")
