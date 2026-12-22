@@ -25,8 +25,9 @@ try:
 except ImportError:
     stage = Usd.Stage.CreateInMemory()
 
-if stage.GetPrimAtPath("/World"):
-    stage.RemovePrim("/World")  # 다시 실행해도 겹치지 않게 초기화
+for _p in ("/World/Ground", "/World/P40", "/World/Materials"):
+    if stage.GetPrimAtPath(_p):
+        stage.RemovePrim(_p)  # 다시 실행해도 겹치지 않게 초기화 (PhysicsScene은 유지)
 UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
 UsdGeom.SetStageMetersPerUnit(stage, 1.0)
 UsdPhysics.SetStageKilogramsPerUnit(stage, 1.0)
