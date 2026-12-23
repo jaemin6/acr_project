@@ -2,6 +2,8 @@
 import omni.usd
 from pxr import Gf, Usd, UsdGeom, UsdLux, UsdPhysics
 
+from .totes import add_totes
+
 
 def build_scene(app, cfg):
     ctx = omni.usd.get_context()
@@ -18,6 +20,7 @@ def build_scene(app, cfg):
 
     for name, r in cfg["robots"].items():
         add_robot(stage, name, cfg["types"][r["type"]], r["start"])
+    add_totes(stage, cfg["totes"])
 
     if not any(p.HasAPI(UsdLux.LightAPI) for p in stage.Traverse()):
         UsdLux.DomeLight.Define(stage, "/World/DomeLight").CreateIntensityAttr(1000.0)
