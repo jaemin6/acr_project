@@ -3,7 +3,7 @@
 실행:  <Isaac Sim 폴더>/python.sh tools/test_drive.py [옵션]
   --mode manual   전진/후진/좌회전/우회전 명령 대비 실제 속도 (기본값)
   --mode auto     빈 통로를 왕복하는 자동 주행
-  --robot 이름    해당 로봇만 판정 (기본값: 모든 로봇). 씬에는 항상 모든 로봇이 있다
+  --robot 이름    해당 로봇만 시험 (기본값: 종류별 첫 번째 로봇)
   --gui           창을 띄워서 실행
 종료 코드: 0 = 모두 통과, 1 = 실패 있음
 """
@@ -114,9 +114,14 @@ def test_auto(env, ctl, names):
 
 def main():
     cfg = load_config(ROOT / "configs" / "robots.yaml", ROOT)
-    names = [args.robot] if args.robot else list(cfg["robots"])
     if args.robot and args.robot not in cfg["robots"]:
         raise ValueError(f"robots.yaml 에 없는 로봇: {args.robot}")
+    # 같은 종류는 같은 자리에서 출발하므로 한 대만 둔다 (겹치면 서로 튕겨 나간다)
+    first = {}
+    for n, r in cfg["robots"].items():
+        first.setdefault(r["type"], n)
+    names = [args.robot] if args.robot else list(first.values())
+    cfg["robots"] = {n: cfg["robots"][n] for n in names}
     cfg["flow"]["enabled"] = False
     # 넓은 곳에서 시험한다: P40 은 서쪽 통로, RS6 는 동쪽 통로
     lanes = {"p40": (-1.6, -2.0, 8.0), "rs6": (16.8, 1.0, 8.0)}
