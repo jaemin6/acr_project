@@ -60,6 +60,16 @@ robots:
   P40_01:
     type: p40
     start: [-3.0, -1.2, 0]
+  # RS6: 통로마다 한 대. y 가 맡을 통로를 정한다
   RS6_01:
     type: rs6
     start: [7.0, 1.306, 0]
+  RS6_02:
+    type: rs6
+    start: [7.0, 3.918, 0]
+  RS6_03:
+    type: rs6
+    start: [7.0, 6.530, 0]
+  RS6_04:
+    type: rs6
+    start: [7.0, 9.142, 0]
