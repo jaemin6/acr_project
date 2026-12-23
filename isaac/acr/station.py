@@ -39,6 +39,7 @@ class Station:
     def send(self):
         """도크의 토트를 컨베이어 끝으로 내보낸다"""
         self.belt(-1)
+        self.env.wake(self.tote)
 
     def step(self):
         """이번 프레임에 토트가 도착했으면 "dock" 또는 "end" 를 돌려준다"""

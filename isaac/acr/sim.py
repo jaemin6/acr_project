@@ -3,8 +3,8 @@ import carb
 import carb.settings
 import omni.kit.app
 import omni.timeline
-from omni.physx import get_physx_scene_query_interface
-from pxr import Usd, UsdGeom, UsdPhysics
+from omni.physx import get_physx_scene_query_interface, get_physx_simulation_interface
+from pxr import PhysicsSchemaTools, Usd, UsdGeom, UsdPhysics, UsdUtils
 
 
 class IsaacEnv:
@@ -57,6 +57,11 @@ class IsaacEnv:
     def pose(self, path):
         prim = self.stage.GetPrimAtPath(path)
         return UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
+
+    def wake(self, path):
+        """멈춰서 잠든 물체를 깨운다. 잠든 물체는 밑의 컨베이어가 움직여도 반응하지 않는다"""
+        stage_id = UsdUtils.StageCache.Get().GetId(self.stage).ToLongInt()
+        get_physx_simulation_interface().wake_up(stage_id, PhysicsSchemaTools.sdfPathToInt(path))
 
     def set_wheels(self, root, left, right):
         """바퀴 목표 속도 (도/초)"""
