@@ -22,9 +22,56 @@ from acr.scene import build_scene
 from acr.sim import IsaacEnv
 
 
+def diagnose(root_path: str) -> None:
+    import omni.usd
+    from pxr import Usd, UsdPhysics
+
+    stage = omni.usd.get_context().get_stage()
+    root = stage.GetPrimAtPath(root_path)
+    if not root.IsValid():
+        print("[진단] 경로 없음:", root_path)
+        return
+    for p in Usd.PrimRange(root, Usd.TraverseInstanceProxies()):
+        path = p.GetPath()
+        if p.HasAPI(UsdPhysics.ArticulationRootAPI):
+            print("[ART ROOT]", path)
+        if p.HasAPI(UsdPhysics.RigidBodyAPI):
+            rb = UsdPhysics.RigidBodyAPI(p)
+            print(
+                "[BODY]",
+                path,
+                "enabled=",
+                rb.GetRigidBodyEnabledAttr().Get(),
+                "kinematic=",
+                rb.GetKinematicEnabledAttr().Get(),
+            )
+        if p.IsA(UsdPhysics.Joint):
+            j = UsdPhysics.Joint(p)
+            print(
+                "[JOINT]",
+                p.GetTypeName(),
+                path,
+                "body0=",
+                j.GetBody0Rel().GetTargets(),
+                "body1=",
+                j.GetBody1Rel().GetTargets(),
+            )
+            d = UsdPhysics.DriveAPI.Get(p, "angular")
+            if d:
+                print(
+                    "   drive: stiffness=",
+                    d.GetStiffnessAttr().Get(),
+                    "damping=",
+                    d.GetDampingAttr().Get(),
+                    "maxForce=",
+                    d.GetMaxForceAttr().Get(),
+                )
+
+
 def run():
     cfg = load_config(ROOT / "configs" / "robots.yaml", ROOT)
     stage = build_scene(app, cfg)
+    diagnose("/World/RS6_01")   # 실제 prim 경로로 변경 (또는 cfg 기반으로 동적 전달)
     env = IsaacEnv(stage, cfg["settings"]["show_lidar"])
     ctl = Controller(env, cfg)
     ctl.connect_keyboard()
