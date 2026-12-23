@@ -306,24 +306,29 @@ class Mission:
                 continue
             job = queue.popleft()
             self.log(f"{bot.name}: {self.label(job.tote)} {self.label(job.src)} -> {self.label(job.dst)}")
-            yield from self.rs6_goto(bot, fork, k, yaw, self.env.pose(job.tote).ExtractTranslation()[0])
+            yield from self.rs6_goto(bot, fork, k, yaw, tuple(self.env.pose(job.tote).ExtractTranslation()))
             yield from fork.take(job.tote)
             self.leave(job.tote, job.src)
-            yield from self.rs6_goto(bot, fork, k, yaw, job.dst.pos[0])
+            yield from self.rs6_goto(bot, fork, k, yaw, job.dst.pos)
             yield from fork.put(job.dst.pos)
             self.settle(job.tote, job.dst)
             job.then()
             if self.waiting[k]:
                 yield from self.rs6_clear(bot, fork, k, yaw)
 
-    def rs6_goto(self, bot, fork, k, yaw, x):
-        """포크 회전축을 x 에 맞춘다"""
-        bx = x - self.fork_x * math.cos(yaw)
+    def rs6_goto(self, bot, fork, k, yaw, pos):
+        """pos 앞에 서서 포크 높이를 맞춘 뒤, 실제 포크(또는 든 토트) 위치로 한 번 더 맞춘다"""
+        bx = pos[0] - self.fork_x * math.cos(yaw)
         if min(bx, bot.pose2d()[0]) < RS6_CLEAR_X:
             yield from self.enter(bot, k)
         if abs(bx - bot.pose2d()[0]) > 1.0 and fork.cmd["lift"] > TRAVEL_LIFT:
             yield from fork.move(lift=TRAVEL_LIFT)           # 멀리 갈 때는 무게중심을 낮춘다
         yield from bot.line(bx, self.aisles[k], yaw, tol=0.003)
+        yield from fork.ready(pos)
+        # 높이 올릴수록 차체의 작은 기울기로 포크가 치우친다 (2.2 m 에서 7~11 mm)
+        tip = self.env.pose(fork.tote or bot.root + "/fork_rotate").ExtractTranslation()[0]
+        if abs(pos[0] - tip) > 0.003:
+            yield from bot.line(bot.pose2d()[0] + pos[0] - tip, self.aisles[k], yaw, tol=0.002)
         if bx >= RS6_CLEAR_X:
             self.exit(bot, k)
 

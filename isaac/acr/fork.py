@@ -9,6 +9,8 @@ from pxr import Gf, Sdf, UsdPhysics
 from .axes import Axes, TaskError
 
 LIFT_GAP = 0.010      # 옮길 때 토트를 선반에서 띄우는 높이
+TRAY_GAP = 0.005      # 받침을 토트 바닥보다 낮게 넣는 높이. 끌리지 않게 한다
+GRIP_RELAX = 0.004    # 흡착 후 팔을 푸는 거리. 고정된 토트를 계속 조이면 물리가 불안정해져 로봇이 튕긴다
 ALIGN_TOL = 0.015     # 흡착할 수 있는 팔과 토트의 어긋남 (m)
 YAW_TOL = math.radians(2.0)
 LATERAL_TOL = 0.015   # 포크 축과 목표의 옆 방향 어긋남 허용값 (m). 넘으면 내려놓지 않고 멈춘다
@@ -66,7 +68,7 @@ class Fork(Axes):
                 best = (name, a, along, across)
         if best is None or abs(best[3]) > LATERAL_TOL:
             raise TaskError(f"목표가 포크 정면에 없습니다 (옆으로 {best[3] if best else float('nan'):+.3f} m)")
-        lift = p[2] - self.tray_z0
+        lift = p[2] - self.tray_z0 - TRAY_GAP
         if not -1e-3 <= lift <= self.lift_max - LIFT_GAP or best[2] > self.extend_max:
             raise TaskError(f"닿지 않는 위치입니다 (리프트 {lift:.3f} m, 신축 {best[2]:.3f} m)")
         return max(lift, 0.0), best[1], best[2]
@@ -98,6 +100,12 @@ class Fork(Axes):
         self.tote = None
 
     # --- 작업
+    def ready(self, pos):
+        """팔을 접은 채 높이와 방향만 미리 맞춘다"""
+        lift, rotate, _ = self.aim(pos)
+        yield from self.move(extend=0.0)
+        yield from self.move(lift=lift + (LIFT_GAP if self.tote else 0.0), rotate=rotate)
+
     def take(self, tote):
         """토트를 꺼내 포크 위에 싣는다"""
         if self.tote:
@@ -110,6 +118,7 @@ class Fork(Axes):
         yield from self.wait(0.3)
         self.grab(tote)
         yield from self.wait(0.2)
+        yield from self.move(grip=self.grip_close - GRIP_RELAX)
         yield from self.move(lift=lift + LIFT_GAP)
         yield from self.move(extend=0.0)
 
