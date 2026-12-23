@@ -241,6 +241,7 @@ class Mission:
             if job is None:
                 if not resting:      # 할 일이 없으면 대기 자리로
                     yield from bot.go(CORRIDOR_X, bot.pose2d()[1])
+                    yield from bot.go(CORRIDOR_X, home[1])
                     yield from bot.go(home[0], home[1])
                     resting = True
                 yield
