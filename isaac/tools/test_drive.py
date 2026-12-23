@@ -117,6 +117,7 @@ def main():
     names = [args.robot] if args.robot else list(cfg["robots"])
     if args.robot and args.robot not in cfg["robots"]:
         raise ValueError(f"robots.yaml 에 없는 로봇: {args.robot}")
+    cfg["flow"]["enabled"] = False
     # 넓은 곳에서 시험한다: P40 은 서쪽 통로, RS6 는 동쪽 통로
     lanes = {"p40": (-1.6, -2.0, 8.0), "rs6": (16.8, 1.0, 8.0)}
     for r in cfg["robots"].values():

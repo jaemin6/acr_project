@@ -3,10 +3,12 @@ import re
 
 import yaml
 
-TYPE_KEYS = ("usd", "prim", "track", "wheel_r", "half_w", "front", "back",
+TYPE_KEYS = ("usd", "prim", "tool", "track", "wheel_r", "half_w", "front", "back",
              "vmax", "wmax", "acc", "dec", "stop", "slow")
 SETTINGS = dict(scan_hz=10.0, show_lidar=True, manual_acc=2.0, manual_status=True)
 TOTES = dict(size=[0.60, 0.40, 0.34], mass=[3.0, 30.0], fill=0.6, fill_bottom=False, seed=1)
+FLOW = dict(enabled=True, inbound_every=60.0, inbound_max=1000, orders_after=0.0, orders_max=1000,
+            work_sec=5.0, return_ratio=0.5)
 
 
 def load_config(path, root):
@@ -14,6 +16,7 @@ def load_config(path, root):
         cfg = yaml.safe_load(f)
     cfg["settings"] = {**SETTINGS, **cfg["settings"]}
     cfg["totes"] = {**TOTES, **(cfg.get("totes") or {})}
+    cfg["flow"] = {**FLOW, **(cfg.get("flow") or {})}
     errors = []
     t = cfg["totes"]
     if len(t["size"]) != 3 or min(t["size"]) <= 0 or not 0 < t["mass"][0] <= t["mass"][1]:

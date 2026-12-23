@@ -13,11 +13,19 @@ totes:
   fill: 0.6                  # 위 단을 채울 비율 (0~1). 맨 아래 단은 주고받는 자리라 비워 둔다
   seed: 1                    # 같은 값이면 항상 같은 배치
 
+# ===== 물류 흐름 =====
+flow:
+  enabled: true              # false 면 로봇은 route 를 따르거나 대기
+  inbound_every: 60.0        # 새 토트가 들어오는 간격 (초)
+  work_sec: 5.0              # PPS 에서 토트 하나를 작업하는 시간 (초)
+  return_ratio: 0.5          # 작업 후 랙으로 돌아가는 비율. 나머지는 아웃바운드로 출고
+
 # ===== 로봇 종류 (단위: m, m/s, rad/s) =====
 types:
   p40:
     usd: assets/robots/p40.usd
     prim: /World/P40
+    tool: lifter         # 밑에서 들어 올림
     track: 0.36          # 바퀴 간격
     wheel_r: 0.0825      # 바퀴 반지름
     half_w: 0.22         # 몸체 절반 폭
@@ -32,6 +40,7 @@ types:
   rs6:
     usd: assets/robots/rs6.usd
     prim: /World/RS6
+    tool: fork           # 양옆을 흡착해 넣고 뺌
     track: 0.62
     wheel_r: 0.0825
     half_w: 0.50

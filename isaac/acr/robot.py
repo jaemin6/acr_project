@@ -56,7 +56,7 @@ class Robot:
         self.restart()
 
     def set_mode(self, mode):
-        self.mode = mode
+        self.mode = "task" if mode == "auto" and self.task else mode   # 하던 임무가 있으면 이어서 한다
         self.keys.clear()
         print(f"[{self.name}] {'자동' if mode == 'auto' else '수동'} 모드")
 
