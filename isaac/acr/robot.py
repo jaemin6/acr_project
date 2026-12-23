@@ -1,7 +1,9 @@
-"""로봇 한 대의 주행: 경로 추종, 수동 조작, 라이다 안전 정지."""
+"""로봇 한 대의 주행: 경로 추종, 정밀 이동, 수동 조작, 라이다 안전 정지."""
 import math
 
 from pxr import Gf
+
+from .axes import TaskError
 
 SIDE_MARGIN = 0.05
 WP_TOL = 0.15          # 목표에 도착했다고 보는 거리
@@ -41,6 +43,8 @@ class Robot:
         self.stuck_warned = False
         self.last_pos = None
         self.keys.clear()
+        self.task, self.error = None, None
+        self.cmd, self.safe = (0.0, 0.0), True
         self.restart()
 
     def restart(self):
@@ -52,7 +56,7 @@ class Robot:
         self.restart()
 
     def set_mode(self, mode):
-        self.mode = mode
+        self.mode = "task" if mode == "auto" and self.task else mode   # 하던 임무가 있으면 이어서 한다
         self.keys.clear()
         print(f"[{self.name}] {'자동' if mode == 'auto' else '수동'} 모드")
 
@@ -131,6 +135,59 @@ class Robot:
             return 0.0, w
         return min(c["vmax"], 0.8 * dist + 0.1) * math.cos(err), w
 
+    # --- 작업 모드: face(), line(), go() 를 이어 붙인 제너레이터를 실행
+    def run(self, task):
+        self.task, self.error, self.mode = task, None, "task"
+
+    def task_cmd(self):
+        self.cmd, self.safe = (0.0, 0.0), True
+        if self.task:
+            try:
+                next(self.task)
+            except StopIteration:
+                self.task = None
+            except TaskError as ex:
+                self.task, self.error, self.cmd = None, str(ex), (0.0, 0.0)
+                print(f"[{self.name}] 작업 중단: {ex}")
+        return self.cmd
+
+    def face(self, yaw, tol=0.003):
+        """제자리에서 yaw(rad) 방향으로 돈다"""
+        while True:
+            err = wrap(yaw - self.pose2d()[2])
+            if abs(err) < tol and abs(self.w) < 0.02:
+                return
+            lim = min(self.cfg["wmax"], math.sqrt(1.5 * abs(err)))
+            self.cmd = (0.0, clamp(3.0 * err, -lim, lim))
+            yield
+
+    def line(self, x, y, yaw, vmax=None, safe=True, tol=0.004):
+        """yaw 방향을 유지하며 (x, y) 까지 직선으로 간다. 목표가 뒤에 있으면 후진한다"""
+        vmax = min(vmax or self.cfg["vmax"], self.cfg["vmax"])
+        ux, uy = math.cos(yaw), math.sin(yaw)
+        while True:
+            px, py, a = self.pose2d()
+            along = (x - px) * ux + (y - py) * uy
+            left = -(px - x) * uy + (py - y) * ux        # 직선에서 왼쪽으로 벗어난 거리
+            if abs(along) < tol and abs(self.v) < 0.02:
+                return
+            lim = min(vmax, math.sqrt(self.cfg["acc"] * abs(along)))
+            v = clamp(2.5 * along, -lim, lim)
+            # 직선으로 되돌아가는 방향으로 조금 틀고, 목표 가까이에서는 방향만 맞춘다
+            turn = -clamp(1.5 * left, -0.3, 0.3) * math.copysign(min(1.0, abs(along) / 0.3), v)
+            self.cmd = (v, clamp(2.5 * wrap(yaw + turn - a), -self.cfg["wmax"], self.cfg["wmax"]))
+            self.safe = safe
+            yield
+
+    def go(self, x, y, vmax=None):
+        """(x, y) 를 바라보고 직선으로 간다"""
+        px, py, _ = self.pose2d()
+        if math.hypot(x - px, y - py) < 0.03:
+            return
+        yaw = math.atan2(y - py, x - px)
+        yield from self.face(yaw)
+        yield from self.line(x, y, yaw, vmax)
+
     def manual_cmd(self):
         c, k = self.cfg, self.keys
         return ((("UP" in k) - ("DOWN" in k)) * c["vmax"],
@@ -162,8 +219,9 @@ class Robot:
         if t >= self.next_scan:
             self.scan()
             self.next_scan = t + self.scan_dt
-        v, w = self.auto_cmd() if self.mode == "auto" else self.manual_cmd()
-        v = self.safe_speed(v, dt)
+        v, w = {"auto": self.auto_cmd, "task": self.task_cmd, "manual": self.manual_cmd}[self.mode]()
+        if self.mode != "task" or self.safe:
+            v = self.safe_speed(v, dt)
 
         def ramp(cur, tgt, up, down):
             step = (up if abs(tgt) > abs(cur) else down) * dt

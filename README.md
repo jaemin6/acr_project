@@ -1,2 +1,107 @@
 # acr_project
+
 Simulation and control system for an Autonomous Case-handling Robot (ACR) in automated warehouses
+
+자동화 창고에서 토트(보관 상자)를 옮기는 로봇 두 종류를 NVIDIA Isaac Sim 4.5 로 구현하는 프로젝트입니다.
+**개발 중**이며, 지금은 여러 대를 함께 운영하는 단계입니다.
+
+![창고 맵](isaac/docs/images/03_map.png)
+
+## 로봇과 역할
+
+| 로봇 | 역할 | 토트를 잡는 방법 |
+|---|---|---|
+| **P40** | 인바운드, PPS(작업 공간)와 랙 맨 아래 단 사이를 운반 | 밑으로 들어가 들어 올림 |
+| **RS6** | 랙 맨 아래 단과 위 단 사이를 옮김 | 포크로 양옆을 흡착해 당김 |
+
+```
+들어오기: 인바운드 -> P40 -> 랙 맨 아래 단 -> RS6 -> 위 단
+나가기:   위 단 -> RS6 -> 맨 아래 단 -> P40 -> PPS -> 출고, 또는 다시 랙으로
+```
+
+| P40 | RS6 |
+|---|---|
+| ![P40](isaac/docs/images/03_p40.png) | ![RS6](isaac/docs/images/02_fork.png) |
+
+## 현재 구성
+
+- 랙 80개(5단), 통로 4개(폭 1.40 m), 보관 위치 640곳
+- 인바운드 1곳, PPS 2곳, 충전소(아직 모양만 있음)
+- 토트 60 x 40 x 34 cm, 3~30 kg, 처음에 384개 배치
+- RS6 4대(통로마다 1대), P40 3대
+
+## 진행 상황
+
+- [x] 주행: 바퀴 구동, 라이다 장애물 정지, 키보드 조작
+- [x] 1단계: 랙에 토트 배치, 위치 번호
+- [x] 2단계: RS6 리프트와 포크
+- [x] 3단계: P40 과 RS6 를 잇는 물류 흐름 (각 1대)
+- [ ] 4단계: 여러 대 운영 (진행 중)
+  - [x] RS6 4대
+  - [ ] P40 3대: 길을 비켜 가는 규칙
+  - [ ] 충전
+
+### 알려진 문제
+
+**P40 3대가 서로 길을 막아 멈춥니다.** 마주 오는 P40 끼리 비켜 가는 규칙이 아직 없어, 기본 설정으로 실행하면
+1~2분 안에 운반이 멈출 수 있습니다. 끊기지 않는 흐름을 보려면 `isaac/configs/robots.yaml` 에서
+`P40_02`, `P40_03` 을 지우고 실행하세요.
+
+## 실행
+
+Isaac Sim 4.5 와 NVIDIA GPU 가 필요합니다. RTX 4070 Laptop(8 GB), RAM 30 GB 에서 개발했습니다.
+아래 `~/isaac-sim` 은 Isaac Sim 을 설치한 폴더로 바꾸세요.
+
+```bash
+cd isaac
+~/isaac-sim/python.sh main.py
+```
+
+실행하면 로봇이 자동으로 일을 시작합니다. 키보드는 화면을 한 번 클릭한 뒤 사용합니다.
+
+| 키 | 동작 |
+|---|---|
+| 1~9 | 로봇 선택 |
+| M | 자동 / 수동 전환 |
+| 방향키 | 수동 주행 |
+| X | 정지 |
+| R | 경로 다시 시작 (물류 임무 중에는 무시) |
+
+로봇 수, 토트, 입고 간격, 출고 비율은 `isaac/configs/robots.yaml` 에서 바꿉니다.
+
+## 테스트
+
+창 없이 실행되고 스스로 종료합니다. `isaac` 폴더에서 실행합니다.
+
+| 명령 (`~/isaac-sim/python.sh` 뒤에 입력) | 확인하는 것 | 결과 |
+|---|---|---|
+| `tools/test_drive.py` | 명령한 속도와 실제 속도 | 통과 |
+| `tools/test_drive.py --mode auto` | 자동 주행 | 통과 |
+| `tools/test_totes.py` | 토트가 제자리에 있는지 | 통과 |
+| `tools/test_fork.py` | RS6 가 토트를 넣고 빼기 | 통과 |
+| `tools/test_p40.py` | P40 이 토트를 들고 내려놓기 | 통과 |
+| `tools/test_mission.py --flow inbound` | 입고 → 보관 | 통과 |
+| `tools/test_mission.py --flow ship` | 주문 → PPS → 출고 | 통과 |
+| `tools/test_mission.py --flow return` | 주문 → PPS → 랙 복귀 | **실패** (P40 1대일 때는 통과) |
+
+## 폴더
+
+```
+isaac/
+  main.py               실행 파일
+  configs/robots.yaml   로봇, 토트, 물류 흐름 설정
+  acr/                  로봇 제어, 임무 관리, 컨베이어, 토트
+  assets/               로봇과 맵 USD
+  tools/                USD 생성 스크립트와 자동 테스트
+  docs/개발일지.md       문제, 실패한 시도, 해결 과정
+isaac_backup_1223/      이전 버전 백업
+```
+
+로봇이나 맵을 다시 만들 때는 `tools/build_assets.py rs6 p40 map` 을 실행합니다.
+`isaac/scenes/` 의 USD 는 예전 맵 기준이며 `main.py` 는 사용하지 않습니다.
+
+## 개발 기록
+
+문제가 생긴 과정과 실패한 시도, 해결 방법은 [개발일지](isaac/docs/개발일지.md)에 정리했습니다.
+
+로봇과 창고의 일부 치수는 추정값이라 실제 장비와 다를 수 있습니다. 목록은 개발일지 끝에 있습니다.

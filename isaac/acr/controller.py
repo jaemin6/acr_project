@@ -5,6 +5,7 @@ import time
 import carb.input
 import omni.appwindow
 
+from .mission import Mission
 from .robot import Robot, clamp, wrap
 
 
@@ -21,6 +22,7 @@ class Controller:
         self._stat = None
         for r in self.robots.values():
             env.set_wheels(r.root, 0.0, 0.0)
+        self.mission = Mission(env, self.robots, cfg) if cfg["flow"]["enabled"] else None
         print("로봇:", ", ".join(f"{i + 1}={n}" for i, n in enumerate(self.order)))
         print("키: 1~9 로봇선택, M 자동/수동, 방향키 주행, X 정지, R 경로 재시작 (뷰포트 클릭 후)")
 
@@ -31,6 +33,8 @@ class Controller:
                 for r in self.robots.values():
                     r.reset()
                     self.env.set_wheels(r.root, 0.0, 0.0)
+                if self.mission:
+                    self.mission.reset()
                 self.env.draw([])
                 self.t = self.next_draw = 0.0
                 self.last_time = None
@@ -44,6 +48,8 @@ class Controller:
         self.t += dt
         for r in self.robots.values():
             r.step(dt, self.t)
+        if self.mission:
+            self.mission.step(dt)
         if self.t >= self.next_draw:
             self.next_draw = self.t + 1.0 / self.settings["scan_hz"]
             self.env.draw([p for r in self.robots.values() for p in r.hits])
@@ -99,6 +105,8 @@ class Controller:
                 r.set_mode("manual" if r.mode == "auto" else "auto")
             elif key == K.X:
                 r.set_mode("manual")
+            elif key == K.R and r.task:
+                print(f"[{r.name}] 임무 수행 중에는 경로를 시작할 수 없습니다.")
             elif key == K.R:
                 r.goto(r.route)
                 print(f"[{r.name}] 자동 경로를 처음부터 다시 시작")

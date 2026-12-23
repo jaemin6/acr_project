@@ -2,6 +2,8 @@
 import omni.usd
 from pxr import Gf, Usd, UsdGeom, UsdLux, UsdPhysics
 
+from .totes import add_totes
+
 
 def build_scene(app, cfg):
     ctx = omni.usd.get_context()
@@ -18,6 +20,7 @@ def build_scene(app, cfg):
 
     for name, r in cfg["robots"].items():
         add_robot(stage, name, cfg["types"][r["type"]], r["start"])
+    add_totes(stage, cfg["totes"])
 
     if not any(p.HasAPI(UsdLux.LightAPI) for p in stage.Traverse()):
         UsdLux.DomeLight.Define(stage, "/World/DomeLight").CreateIntensityAttr(1000.0)
@@ -45,6 +48,6 @@ def add_robot(stage, name, rtype, start):
 def set_camera():
     try:
         from isaacsim.core.utils.viewports import set_camera_view
-        set_camera_view(eye=[-8.0, -10.0, 10.0], target=[5.0, 2.0, 0.0])
+        set_camera_view(eye=[-11.0, -7.0, 8.0], target=[2.0, 3.5, 0.0])
     except Exception as ex:
         print("카메라 위치 설정을 건너뜁니다:", ex)

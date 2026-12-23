@@ -1,9 +1,10 @@
 """Isaac Sim 과 직접 통신하는 부분 (위치 읽기, 레이캐스트, 바퀴 구동, 재생 상태)."""
 import carb
 import carb.settings
+import omni.kit.app
 import omni.timeline
-from omni.physx import get_physx_scene_query_interface
-from pxr import Usd, UsdGeom, UsdPhysics
+from omni.physx import get_physx_scene_query_interface, get_physx_simulation_interface
+from pxr import PhysicsSchemaTools, Usd, UsdGeom, UsdPhysics, UsdUtils
 
 
 class IsaacEnv:
@@ -13,6 +14,10 @@ class IsaacEnv:
         self.timeline = omni.timeline.get_timeline_interface()
         # 물리 결과를 USD 에 써야 pose() 로 현재 위치를 읽을 수 있다
         carb.settings.get_settings().set("/physics/updateToUsd", True)
+        # 프레임마다 정확히 1/60초씩 진행한다. 끄면 30 FPS 아래에서 시계만 앞서가
+        # 물리와 어긋나고, 로봇이 명령보다 느리게 움직인 것처럼 된다
+        carb.settings.get_settings().set("/app/player/useFixedTimeStepping", True)
+        self._fast = False
         self._draw = None
         if show_lidar:
             try:
@@ -23,9 +28,21 @@ class IsaacEnv:
             except Exception as ex:
                 print("라이다 표시를 끕니다:", ex)
 
+    def run_fast(self, render=False):
+        """테스트용: 실제 시간에 맞추지 않고 가능한 한 빠르게 돌린다. 물리 간격은 그대로 1/60초"""
+        self._fast = True
+        if not render:
+            from omni.kit.viewport.utility import get_active_viewport
+            viewport = get_active_viewport()
+            if viewport:
+                viewport.updates_enabled = False
+
     # --- 재생 상태
     def play(self):
         self.timeline.play()
+        if self._fast:   # 재생이 시작되면서 60 FPS 제한이 다시 켜지므로 그 뒤에 푼다
+            omni.kit.app.get_app().update()
+            carb.settings.get_settings().set("/app/runLoops/main/rateLimitEnabled", False)
 
     def is_playing(self):
         return self.timeline.is_playing()
@@ -41,6 +58,11 @@ class IsaacEnv:
         prim = self.stage.GetPrimAtPath(path)
         return UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
 
+    def wake(self, path):
+        """멈춰서 잠든 물체를 깨운다. 잠든 물체는 밑의 컨베이어가 움직여도 반응하지 않는다"""
+        stage_id = UsdUtils.StageCache.Get().GetId(self.stage).ToLongInt()
+        get_physx_simulation_interface().wake_up(stage_id, PhysicsSchemaTools.sdfPathToInt(path))
+
     def set_wheels(self, root, left, right):
         """바퀴 목표 속도 (도/초)"""
         for side, val in (("left", left), ("right", right)):
@@ -49,6 +71,13 @@ class IsaacEnv:
             cur = attr.Get()
             if cur is None or abs(cur - val) > 1e-3:
                 attr.Set(float(val))
+
+    def set_target(self, joint, kind, value):
+        """조인트 목표 위치 (m 또는 도)"""
+        attr = UsdPhysics.DriveAPI.Get(self.stage.GetPrimAtPath(joint), kind).GetTargetPositionAttr()
+        cur = attr.Get()
+        if cur is None or abs(cur - value) > 1e-6:
+            attr.Set(float(value))
 
     # --- 라이다
     def lidars(self, base):
