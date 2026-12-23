@@ -25,7 +25,6 @@ import math
 import traceback
 from pathlib import Path
 
-import carb.settings
 from pxr import Gf
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -119,9 +118,8 @@ def main():
     if args.robot and args.robot not in cfg["robots"]:
         raise ValueError(f"robots.yaml 에 없는 로봇: {args.robot}")
     stage = build_scene(app, cfg)
-    # 실제 시간에 맞추지 않고 가능한 한 빠르게 돌린다. 물리 간격은 그대로다
-    carb.settings.get_settings().set("/app/runLoops/main/rateLimitEnabled", False)
     env = IsaacEnv(stage, show_lidar=False)
+    env.run_fast(render=args.gui)
     ctl = Controller(env, cfg)
     env.play()
     failed = (test_manual if args.mode == "manual" else test_auto)(env, ctl, names)

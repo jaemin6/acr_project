@@ -15,7 +15,6 @@ import time
 import traceback
 from pathlib import Path
 
-import carb.settings
 from pxr import Gf
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,8 +31,8 @@ TOL = 0.005   # 허용 위치 오차 (m)
 def main():
     cfg = load_config(ROOT / "configs" / "robots.yaml", ROOT)
     stage = build_scene(app, cfg)
-    carb.settings.get_settings().set("/app/runLoops/main/rateLimitEnabled", False)
     env = IsaacEnv(stage, show_lidar=False)
+    env.run_fast(render=False)
     for name in cfg["robots"]:
         env.set_wheels("/World/" + name, 0.0, 0.0)
     slots = read_slots(stage, cfg["totes"])
