@@ -13,6 +13,9 @@ class IsaacEnv:
         self.timeline = omni.timeline.get_timeline_interface()
         # 물리 결과를 USD 에 써야 pose() 로 현재 위치를 읽을 수 있다
         carb.settings.get_settings().set("/physics/updateToUsd", True)
+        # 프레임마다 정확히 1/60초씩 진행한다. 끄면 30 FPS 아래에서 시계만 앞서가
+        # 물리와 어긋나고, 로봇이 명령보다 느리게 움직인 것처럼 된다
+        carb.settings.get_settings().set("/app/player/useFixedTimeStepping", True)
         self._draw = None
         if show_lidar:
             try:
