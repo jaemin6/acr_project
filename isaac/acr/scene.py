@@ -48,6 +48,6 @@ def add_robot(stage, name, rtype, start):
 def set_camera():
     try:
         from isaacsim.core.utils.viewports import set_camera_view
-        set_camera_view(eye=[-8.0, -10.0, 10.0], target=[5.0, 2.0, 0.0])
+        set_camera_view(eye=[-11.0, -7.0, 8.0], target=[2.0, 3.5, 0.0])
     except Exception as ex:
         print("카메라 위치 설정을 건너뜁니다:", ex)
