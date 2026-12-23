@@ -29,17 +29,11 @@ def read_slots(stage, cfg):
     inst = UsdGeom.PointInstancer.Get(stage, RACKS)
     racks = [tuple(p) for p in inst.GetPositionsAttr().Get()]
     proto = stage.GetPrimAtPath(inst.GetPrototypesRel().GetTargets()[0])
-    shelves = []
-    for p in proto.GetChildren():
-        if p.GetName().startswith("shelf_"):
-            size = p.GetAttribute("xformOp:scale").Get()
-            shelves.append((p.GetAttribute("xformOp:translate").Get()[2] + size[2] / 2, size[0], size[1]))
-    shelves.sort()
-    n, (depth, width, height) = cfg["per_shelf"], cfg["size"]
-    pitch = shelves[0][1] / n
-    if width > pitch or depth > shelves[0][2]:
-        raise ValueError(f"토트 {cfg['size']} 가 선반 자리({shelves[0][2]:.3f} x {pitch:.3f} m)보다 큽니다")
-    if any(b[0] - a[0] <= height for a, b in zip(shelves, shelves[1:])):
+    levels, centers = proto.GetAttribute("acr:levels").Get(), proto.GetAttribute("acr:slotX").Get()
+    depth, width, height = cfg["size"]
+    if depth > proto.GetAttribute("acr:depth").Get() or any(b - a <= width for a, b in zip(centers, centers[1:])):
+        raise ValueError(f"토트 {cfg['size']} 가 선반 자리보다 큽니다")
+    if any(b - a <= height for a, b in zip(levels, levels[1:])):
         raise ValueError(f"토트 높이 {height} m 가 선반 간격보다 큽니다")
 
     xs = sorted({round(x, 2) for x, _, _ in racks})
@@ -47,11 +41,10 @@ def read_slots(stage, cfg):
     slots = {}
     for x, y, z in sorted(racks, key=lambda p: (p[1], p[0])):
         row, bay = ys.index(round(y, 2)) + 1, xs.index(round(x, 2)) + 1
-        for level, (top, _, _) in enumerate(shelves, 1):
-            for s in range(n):
-                name = f"R{row:02d}-B{bay:02d}-L{level}-S{s + 1}"
-                pos = (x + (s - (n - 1) / 2) * pitch, y, z + top)
-                slots[name] = Slot(name, row, bay, level, pos)
+        for level, top in enumerate(levels, 1):
+            for s, dx in enumerate(centers, 1):
+                name = f"R{row:02d}-B{bay:02d}-L{level}-S{s}"
+                slots[name] = Slot(name, row, bay, level, (x + dx, y, z + top))
     return slots
 
 
@@ -85,7 +78,8 @@ def define_shape(stage, cfg):
 def add_totes(stage, cfg):
     """fill 비율만큼 슬롯을 골라 토트를 놓고 {토트 번호: 위치 번호} 를 돌려준다."""
     slots = read_slots(stage, cfg)
-    names = list(slots)
+    # 맨 아래 단은 RS6 와 P40 이 토트를 주고받는 자리라 비워 둔다
+    names = [n for n, s in slots.items() if s.level > 1 or cfg["fill_bottom"]]
     # seed 가 같으면 항상 같은 배치가 나온다
     rng = random.Random(cfg["seed"])
     chosen = set(rng.sample(names, round(len(names) * cfg["fill"])))
@@ -93,19 +87,26 @@ def add_totes(stage, cfg):
     define_shape(stage, cfg)
     UsdGeom.Xform.Define(stage, TOTES)
     for name in names:
-        if name not in chosen:
-            continue
-        tid = f"T{len(placed) + 1:04d}"
-        x, y, z = slots[name].pos
-        xf = UsdGeom.Xform.Define(stage, f"{TOTES}/{tid}")
-        xf.AddTranslateOp().Set(Gf.Vec3d(x, y, z + DROP))
-        prim = xf.GetPrim()
-        UsdPhysics.RigidBodyAPI.Apply(prim)
-        UsdPhysics.MassAPI.Apply(prim).CreateMassAttr(round(rng.uniform(*cfg["mass"]), 1))
-        prim.CreateAttribute("acr:slot", Sdf.ValueTypeNames.String).Set(name)   # 처음 놓인 위치
-        shape = stage.DefinePrim(f"{TOTES}/{tid}/shape", "Xform")
-        shape.GetReferences().AddInternalReference(TOTE_CLASS)
-        shape.SetInstanceable(True)
-        placed[tid] = name
-    print(f"토트: {len(placed)}개 / 보관 위치 {len(slots)}곳")
+        if name in chosen:
+            tid = f"T{len(placed) + 1:04d}"
+            add_tote(stage, tid, slots[name].pos, rng.uniform(*cfg["mass"]), name)
+            placed[tid] = name
+    print(f"토트: {len(placed)}개 / 보관 위치 {len(names)}곳")
     return placed
+
+
+def add_tote(stage, tid, pos, mass, slot="", yaw=0.0):
+    """토트 하나를 만든다. 재생 중에도 부를 수 있다 (인바운드)"""
+    x, y, z = pos
+    xf = UsdGeom.Xform.Define(stage, f"{TOTES}/{tid}")
+    xf.AddTranslateOp().Set(Gf.Vec3d(x, y, z + DROP))
+    if yaw:
+        xf.AddRotateZOp().Set(float(yaw))
+    prim = xf.GetPrim()
+    UsdPhysics.RigidBodyAPI.Apply(prim)
+    UsdPhysics.MassAPI.Apply(prim).CreateMassAttr(round(mass, 1))
+    prim.CreateAttribute("acr:slot", Sdf.ValueTypeNames.String).Set(slot)   # 처음 놓인 위치
+    shape = stage.DefinePrim(f"{TOTES}/{tid}/shape", "Xform")
+    shape.GetReferences().AddInternalReference(TOTE_CLASS)
+    shape.SetInstanceable(True)
+    return f"{TOTES}/{tid}"

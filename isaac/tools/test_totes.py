@@ -58,7 +58,8 @@ def main():
     env.play()
     speed = run(3.0)
     moved = off_slot()
-    expect = round(len(slots) * cfg["totes"]["fill"])
+    upper = [s for s in slots.values() if s.level > 1]     # 맨 아래 단은 비워 둔다
+    expect = round(len(upper) * cfg["totes"]["fill"])
     ok1 = not moved and len(home) == len({s.id for s in home.values()}) == expect
     print(f"[테스트] 토트 {len(home)}개(예상 {expect}), 위치를 벗어난 토트 {len(moved)}개, "
           f"배속 {speed:.1f} | {'통과' if ok1 else '실패'}")
