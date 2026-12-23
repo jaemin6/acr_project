@@ -1,5 +1,6 @@
 # RS6-DX 근사 모델 생성 (Isaac Sim: Window > Script Editor 에서 실행 후 Play)
 # 새 빈 스테이지(File > New)에서 실행하세요.
+# 저장은 Play 전이나 Stop 상태에서 하세요. 재생 중에 저장하면 그 순간의 위치와 속도가 파일에 남습니다.
 # 충돌체는 본체, 바퀴, 보조바퀴만 있습니다. 마스트와 포크는 눈에 보이기만 합니다.
 import math
 from pxr import Usd, UsdGeom, UsdPhysics, UsdShade, Gf, Sdf, Vt
@@ -24,6 +25,7 @@ BODY_TOP, CLEARANCE = 0.25, 0.03
 LIDAR_Z = BODY_TOP + 0.05          # 라이다 높이: 몸체 위에 올려 자기 몸에 안 가리게 함
 LIDAR_FOV, LIDAR_RANGE, LIDAR_RES = 270.0, 10.0, 2.0  # 시야각(도), 최대거리(m), 각도 간격(도). 실제 사양 확인 필요
 CASTER_R = 0.03
+CASTER_GAP = 0.002                # 캐스터를 바닥에서 띄우는 높이(m). 무게가 구동 바퀴에 실리게 함
 MAST_X, MAST_DEPTH, MAST_WIDTH, MAST_H = 0.0, 0.15, 0.50, 6.3
 MASS_BASE, COM_Z = 250.0, 0.30    # 무게중심을 낮게 줘서 전도를 막음
 # ===== 시험 동작 =====
@@ -97,6 +99,14 @@ def cylinder(path, r, h, axis, pos, color, collide=False):
     finish(c, pos, color, grip, collide)
 
 
+def sphere(path, r, pos, color, mat):
+    s = UsdGeom.Sphere.Define(stage, path)
+    s.CreateRadiusAttr(r)
+    s.CreateExtentAttr([Gf.Vec3f(-r), Gf.Vec3f(r)])
+    finish(s, pos, color, mat, True)
+    return s
+
+
 def prism(path, poly, z0, z1, color):
     n = len(poly)
     pts = [Gf.Vec3f(x, y, z0) for x, y in poly] + [Gf.Vec3f(x, y, z1) for x, y in poly]
@@ -165,10 +175,8 @@ base = link("base_link", (0, 0, 0), MASS_BASE)
 UsdPhysics.MassAPI(stage.GetPrimAtPath(base)).CreateCenterOfMassAttr(Gf.Vec3f(0, 0, COM_Z))
 prism(base + "/body", FOOTPRINT, CLEARANCE, BODY_TOP, (0.85, 0.85, 0.85))
 for i, (sx, sy) in enumerate([(1, 1), (1, -1), (-1, 1), (-1, -1)]):
-    s = UsdGeom.Sphere.Define(stage, f"{base}/caster_{i}")
-    s.CreateRadiusAttr(CASTER_R)
-    s.CreateExtentAttr([Gf.Vec3f(-CASTER_R), Gf.Vec3f(CASTER_R)])
-    finish(s, (sx * 0.6, sy * 0.3, CASTER_R), (0.1, 0.1, 0.1), slip, True)
+    sphere(f"{base}/caster_{i}", CASTER_R, (sx * 0.6, sy * 0.3, CASTER_R + CASTER_GAP),
+           (0.1, 0.1, 0.1), slip)
 box(base + "/mast", (MAST_DEPTH, MAST_WIDTH, MAST_H), (MAST_X, 0, BODY_TOP + MAST_H / 2),
     (0.3, 0.3, 0.35))
 for i, ((lx, ly), yaw) in enumerate(LIDARS):
@@ -187,7 +195,10 @@ r = WHEEL_D / 2
 for name, sy in (("left_wheel", 1), ("right_wheel", -1)):
     pos = (0, sy * TRACK / 2, r)
     w = link(name, pos, 4.0)
-    cylinder(w + "/tire", r, WHEEL_W, "Y", (0, 0, 0), (0.05, 0.05, 0.05), collide=True)
+    cylinder(w + "/tire", r, WHEEL_W, "Y", (0, 0, 0), (0.05, 0.05, 0.05))
+    # Isaac Sim 4.5 의 기본 원기둥 충돌체는 바닥과 접촉력이 생기지 않아 바퀴가 헛돈다.
+    # 원기둥은 모양으로만 쓰고, 접촉은 반지름이 같은 보이지 않는 구가 맡는다.
+    sphere(w + "/tire_collider", r, (0, 0, 0), (0.05, 0.05, 0.05), grip).CreatePurposeAttr("guide")
     j = joint(UsdPhysics.RevoluteJoint, name + "_joint", base, w, pos, "Y")
     drive(j, "angular", 0.0, 200.0, 200.0, vel=math.degrees(DRIVE_V / r))
 
