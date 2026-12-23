@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from pxr import Gf, Sdf, UsdGeom, UsdPhysics, UsdShade
 
 RACKS = "/World/Zone/Racks"
-RACK_PROTO = "/World/Zone/Prototypes/rack"
 TOTES = "/World/Totes"
 TOTE_CLASS = "/_ToteShape"     # 모든 토트가 함께 쓰는 모양 (화면에는 나오지 않음)
 WALL = 0.015                   # 토트 벽 두께
@@ -27,9 +26,11 @@ class Slot:
 
 def read_slots(stage, cfg):
     """맵의 랙 위치와 선반 높이를 읽어 {위치 번호: Slot} 을 만든다."""
-    racks = [tuple(p) for p in UsdGeom.PointInstancer.Get(stage, RACKS).GetPositionsAttr().Get()]
+    inst = UsdGeom.PointInstancer.Get(stage, RACKS)
+    racks = [tuple(p) for p in inst.GetPositionsAttr().Get()]
+    proto = stage.GetPrimAtPath(inst.GetPrototypesRel().GetTargets()[0])
     shelves = []
-    for p in stage.GetPrimAtPath(RACK_PROTO).GetChildren():
+    for p in proto.GetChildren():
         if p.GetName().startswith("shelf_"):
             size = p.GetAttribute("xformOp:scale").Get()
             shelves.append((p.GetAttribute("xformOp:translate").Get()[2] + size[2] / 2, size[0], size[1]))

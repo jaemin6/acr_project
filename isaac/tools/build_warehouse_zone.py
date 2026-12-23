@@ -150,18 +150,19 @@ box("/World/Zone/Wall_W", (WALL_T, fy1 - fy0, WALL_H), (fx0 - WALL_T / 2, (fy0 +
 print(f"바닥/벽 범위: x {fx0:.1f}~{fx1:.1f} m, y {fy0:.1f}~{fy1:.1f} m")
 
 # 랙 한 개 (원본). 원점은 랙 바닥 중심
-proto = UsdGeom.Xform.Define(stage, "/World/Zone/Prototypes/rack")
+# 원본은 반드시 PointInstancer 아래에 둔다. 밖에 두면 맵 원점에 랙이 하나 더 생긴다
+inst = UsdGeom.PointInstancer.Define(stage, "/World/Zone/Racks")
+proto = UsdGeom.Xform.Define(stage, "/World/Zone/Racks/Prototypes/rack")
 for i, (sx, sy) in enumerate([(1, 1), (1, -1), (-1, 1), (-1, -1)]):
-    box(f"/World/Zone/Prototypes/rack/leg_{i}", (LEG, LEG, RACK_H),
+    box(f"/World/Zone/Racks/Prototypes/rack/leg_{i}", (LEG, LEG, RACK_H),
         (sx * (RACK_W / 2 - LEG / 2), sy * (RACK_D / 2 - LEG / 2), RACK_H / 2), (0.25, 0.3, 0.55))
 for k in range(LEVELS):
     z = CLEARANCE + k * (RACK_H - CLEARANCE - SHELF_T) / max(LEVELS - 1, 1)
-    box(f"/World/Zone/Prototypes/rack/shelf_{k}", (RACK_W, RACK_D, SHELF_T),
+    box(f"/World/Zone/Racks/Prototypes/rack/shelf_{k}", (RACK_W, RACK_D, SHELF_T),
         (0, 0, z + SHELF_T / 2), (0.85, 0.85, 0.88))
 
 # 랙 복제 (PointInstancer: 수백 개로 늘려도 가볍습니다)
-inst = UsdGeom.PointInstancer.Define(stage, "/World/Zone/Racks")
-inst.CreatePrototypesRel().SetTargets([Sdf.Path("/World/Zone/Prototypes/rack")])
+inst.CreatePrototypesRel().SetTargets([Sdf.Path("/World/Zone/Racks/Prototypes/rack")])
 inst.CreatePositionsAttr(Vt.Vec3fArray([Gf.Vec3f(x + RACK_W / 2, y + RACK_D / 2, 0) for x, y in RACKS]))
 inst.CreateProtoIndicesAttr(Vt.IntArray([0] * len(RACKS)))
 
