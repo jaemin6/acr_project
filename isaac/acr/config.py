@@ -6,7 +6,7 @@ import yaml
 TYPE_KEYS = ("usd", "prim", "track", "wheel_r", "half_w", "front", "back",
              "vmax", "wmax", "acc", "dec", "stop", "slow")
 SETTINGS = dict(scan_hz=10.0, show_lidar=True, manual_acc=2.0, manual_status=True)
-TOTES = dict(size=[0.60, 0.40, 0.30], mass=5.0, per_shelf=2, fill=0.7, seed=1)
+TOTES = dict(size=[0.60, 0.40, 0.34], mass=[3.0, 30.0], per_shelf=2, fill=0.7, seed=1)
 
 
 def load_config(path, root):
@@ -16,8 +16,8 @@ def load_config(path, root):
     cfg["totes"] = {**TOTES, **(cfg.get("totes") or {})}
     errors = []
     t = cfg["totes"]
-    if len(t["size"]) != 3 or min(t["size"]) <= 0 or t["mass"] <= 0:
-        errors.append("totes: size 는 [깊이, 폭, 높이], mass 는 0보다 커야 합니다")
+    if len(t["size"]) != 3 or min(t["size"]) <= 0 or not 0 < t["mass"][0] <= t["mass"][1]:
+        errors.append("totes: size 는 [깊이, 폭, 높이], mass 는 [최소, 최대] 이고 0보다 커야 합니다")
     if not 0 <= t["fill"] <= 1 or t["per_shelf"] < 1:
         errors.append("totes: fill 은 0~1, per_shelf 는 1 이상이어야 합니다")
 

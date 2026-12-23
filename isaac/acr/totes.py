@@ -87,7 +87,8 @@ def add_totes(stage, cfg):
     slots = read_slots(stage, cfg)
     names = list(slots)
     # seed 가 같으면 항상 같은 배치가 나온다
-    chosen = set(random.Random(cfg["seed"]).sample(names, round(len(names) * cfg["fill"])))
+    rng = random.Random(cfg["seed"])
+    chosen = set(rng.sample(names, round(len(names) * cfg["fill"])))
     placed = {}
     define_shape(stage, cfg)
     UsdGeom.Xform.Define(stage, TOTES)
@@ -100,7 +101,7 @@ def add_totes(stage, cfg):
         xf.AddTranslateOp().Set(Gf.Vec3d(x, y, z + DROP))
         prim = xf.GetPrim()
         UsdPhysics.RigidBodyAPI.Apply(prim)
-        UsdPhysics.MassAPI.Apply(prim).CreateMassAttr(float(cfg["mass"]))
+        UsdPhysics.MassAPI.Apply(prim).CreateMassAttr(round(rng.uniform(*cfg["mass"]), 1))
         prim.CreateAttribute("acr:slot", Sdf.ValueTypeNames.String).Set(name)   # 처음 놓인 위치
         shape = stage.DefinePrim(f"{TOTES}/{tid}/shape", "Xform")
         shape.GetReferences().AddInternalReference(TOTE_CLASS)
