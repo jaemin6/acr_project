@@ -11,7 +11,7 @@ LIFT_GAP = 0.010      # 옮길 때 토트를 선반에서 띄우는 높이
 TOL = {"lift": 0.004, "rotate": math.radians(0.3), "extend": 0.004}
 ALIGN_TOL = 0.015     # 흡착할 수 있는 팔과 토트의 어긋남 (m)
 YAW_TOL = math.radians(2.0)
-LATERAL_TOL = 0.03    # 포크 축과 목표의 옆 방향 어긋남 허용값 (m)
+LATERAL_TOL = 0.015   # 포크 축과 목표의 옆 방향 어긋남 허용값 (m). 넘으면 내려놓지 않고 멈춘다
 TIMEOUT = 25.0        # 한 동작의 제한 시간 (초)
 SIDES = (("왼쪽", 0.0), ("적재 선반", math.pi / 2), ("오른쪽", math.pi))
 
@@ -21,8 +21,8 @@ class ForkError(RuntimeError):
 
 
 class Fork:
-    # 이름: (조인트들, 종류, 최대 속도 m/s 또는 rad/s)
-    AXES = {"lift": 0.5, "rotate": 1.0, "extend": 0.5, "grip": 0.05}
+    # 이름: (최대 속도, 가속도). 단위는 m, rad, 초
+    AXES = {"lift": (0.5, 0.8), "rotate": (1.0, 1.5), "extend": (0.5, 0.8), "grip": (0.05, 0.5)}
 
     def __init__(self, env, root):
         self.env, self.root = env, root
@@ -41,6 +41,7 @@ class Fork:
     def reset(self):
         self.cmd = {"lift": 0.05, "rotate": 0.0, "extend": 0.0, "grip": 0.0}
         self.goal = dict(self.cmd)
+        self.vel = dict.fromkeys(self.cmd, 0.0)
         self.tote, self.task, self.error, self.t = None, None, None, 0.0
         self.release()
         self.write()
@@ -65,10 +66,19 @@ class Fork:
             except ForkError as ex:
                 self.task, self.error, self.goal = None, str(ex), dict(self.cmd)   # 그 자리에 멈춤
                 print(f"[{self.root.split('/')[-1]}] 포크 정지: {ex}")
-        for k, vmax in self.AXES.items():
-            d = self.goal[k] - self.cmd[k]
-            self.cmd[k] += max(-vmax * dt, min(vmax * dt, d))
+        for k, (vmax, acc) in self.AXES.items():
+            self.ramp(k, vmax, acc, dt)
         self.write()
+
+    def ramp(self, k, vmax, acc, dt):
+        """부드럽게 가속하고 목표 앞에서 감속한다. 급하게 움직이면 반동으로 차체가 틀어진다"""
+        d = self.goal[k] - self.cmd[k]
+        want = math.copysign(min(vmax, math.sqrt(2 * acc * abs(d))), d)
+        v = self.vel[k] + max(-acc * dt, min(acc * dt, want - self.vel[k]))
+        if abs(d) <= max(abs(v) * dt, 1e-6) and abs(v) <= 2 * acc * dt:
+            self.cmd[k], self.vel[k] = self.goal[k], 0.0
+        else:
+            self.cmd[k], self.vel[k] = self.cmd[k] + v * dt, v
 
     def write(self):
         c = self.cmd
