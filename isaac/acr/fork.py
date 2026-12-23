@@ -10,7 +10,7 @@ from .axes import Axes, TaskError
 
 LIFT_GAP = 0.010      # 옮길 때 토트를 선반에서 띄우는 높이
 TRAY_GAP = 0.005      # 받침을 토트 바닥보다 낮게 넣는 높이. 끌리지 않게 한다
-GRIP_RELAX = 0.004    # 흡착 후 팔을 푸는 거리. 고정된 토트를 계속 조이면 물리가 불안정해져 로봇이 튕긴다
+GRIP_RELAX = 0.004    # 좁힌 팔을 다시 푸는 거리. 고정된 토트를 계속 조이면 물리가 불안정해져 로봇이 튕긴다
 ALIGN_TOL = 0.015     # 흡착할 수 있는 팔과 토트의 어긋남 (m)
 YAW_TOL = math.radians(2.0)
 LATERAL_TOL = 0.015   # 포크 축과 목표의 옆 방향 어긋남 허용값 (m). 넘으면 내려놓지 않고 멈춘다
@@ -116,9 +116,10 @@ class Fork(Axes):
         yield from self.move(extend=extend)
         yield from self.move(grip=self.grip_close)
         yield from self.wait(0.3)
+        yield from self.move(grip=self.grip_close - GRIP_RELAX)   # 반드시 고정하기 전에 푼다
+        yield from self.wait(0.1)
         self.grab(tote)
         yield from self.wait(0.2)
-        yield from self.move(grip=self.grip_close - GRIP_RELAX)
         yield from self.move(lift=lift + LIFT_GAP)
         yield from self.move(extend=0.0)
 

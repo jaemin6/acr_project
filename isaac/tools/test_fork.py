@@ -1,7 +1,7 @@
 """RS6 포크 자동 테스트: 랙에서 토트를 꺼내 적재 선반에 싣고, 다시 랙에 돌려놓는다.
 
-실행:  <Isaac Sim 폴더>/python.sh tools/test_fork.py [--levels 1,2] [--side left|right]
-가장 불리한 조건으로 시험한다: 모든 토트 30 kg, 가장 좁은 통로와 같은 거리.
+실행:  <Isaac Sim 폴더>/python.sh tools/test_fork.py [--levels 1,2] [--side left|right] [--mass 3]
+가장 불리한 조건으로 시험한다: 토트 30 kg (--mass 로 변경), 가장 좁은 통로와 같은 거리.
 종료 코드: 0 = 통과, 1 = 실패
 """
 import argparse
@@ -10,6 +10,7 @@ import sys
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--levels", default="1,2,3,4,5")
+parser.add_argument("--mass", type=float, default=30.0, help="토트 무게 (kg). 가벼울 때(3)도 확인할 것")
 parser.add_argument("--side", choices=("left", "right"), default="left")
 args, _ = parser.parse_known_args()
 
@@ -41,7 +42,7 @@ PLACE_TOL = 0.015      # 돌려놓은 위치 허용 오차 (m)
 
 def main():
     cfg = load_config(ROOT / "configs" / "robots.yaml", ROOT)
-    cfg["totes"].update(fill=1.0, fill_bottom=True, mass=[30.0, 30.0])
+    cfg["totes"].update(fill=1.0, fill_bottom=True, mass=[args.mass, args.mass])
     # 남쪽 바깥 줄(R01) 앞, 랙 앞면이 y=0. 왼쪽 시험은 +x, 오른쪽 시험은 -x 를 보고 선다
     slot_x = 1.45 * 2 + 1.45 / 4
     sign, yaw = (1, 0) if args.side == "left" else (-1, 180)
