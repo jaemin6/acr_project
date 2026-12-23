@@ -9,7 +9,7 @@ import os
 import sys
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--levels", default="1,2,3,4")
+parser.add_argument("--levels", default="1,2,3,4,5")
 parser.add_argument("--side", choices=("left", "right"), default="left")
 args, _ = parser.parse_known_args()
 
@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from acr.config import load_config
+from acr.axes import TaskError
 from acr.fork import Fork
 from acr.scene import build_scene
 from acr.sim import IsaacEnv
@@ -40,7 +41,7 @@ PLACE_TOL = 0.015      # 돌려놓은 위치 허용 오차 (m)
 
 def main():
     cfg = load_config(ROOT / "configs" / "robots.yaml", ROOT)
-    cfg["totes"].update(fill=1.0, mass=[30.0, 30.0])
+    cfg["totes"].update(fill=1.0, fill_bottom=True, mass=[30.0, 30.0])
     # 남쪽 바깥 줄(R01) 앞, 랙 앞면이 y=0. 왼쪽 시험은 +x, 오른쪽 시험은 -x 를 보고 선다
     slot_x = 1.45 * 2 + 1.45 / 4
     sign, yaw = (1, 0) if args.side == "left" else (-1, 180)
@@ -60,11 +61,15 @@ def main():
         fork.step(1 / 60)
 
     def run(task):
+        """(걸린 시간, 오류)"""
         t0 = env.time()
-        fork.run(task)
-        while fork.busy:
-            tick()
-        return env.time() - t0
+        try:
+            for _ in task:
+                tick()
+        except TaskError as ex:
+            fork.hold()
+            return env.time() - t0, str(ex)
+        return env.time() - t0, None
 
     for _ in range(60):
         tick()
@@ -89,16 +94,16 @@ def main():
                 (f"포크 -> 적재 선반 {shelf + 1}단", lambda: fork.put(fork.store(shelf)), lambda: fork.store(shelf)),
                 ("적재 선반 -> 포크", lambda: fork.take(tote), None),
                 ("포크 -> 랙", lambda: fork.put(slot), lambda: slot)):
-            sec = run(make())
+            sec, err = run(make())
             for _ in range(20):
                 tick()
             pos = goal() if goal else tuple(env.pose(BOT + "/fork_rotate").ExtractTranslation())
             d, up = error(tote, pos)
             tilt = env.pose(fork.base).TransformDir(Gf.Vec3d(0, 0, 1))[2]
             # 포크 위에서는 LIFT_GAP 만큼 떠 있다
-            ok = fork.error is None and d < PLACE_TOL and up > 0.999 and tilt > 0.9995
+            ok = err is None and d < PLACE_TOL and up > 0.999 and tilt > 0.9995
             if not check(f"{name} {label}", ok,
-                         fork.error or f"{sec:.1f}초, 위치 오차 {d * 1000:.1f} mm, 차체 기울기 "
+                         err or f"{sec:.1f}초, 위치 오차 {d * 1000:.1f} mm, 차체 기울기 "
                                        f"{math.degrees(math.acos(min(1, tilt))):.2f}도"):
                 break
         if failed:

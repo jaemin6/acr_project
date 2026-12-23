@@ -2,7 +2,7 @@
 
 실행:  <Isaac Sim 폴더>/python.sh tools/test_drive.py [옵션]
   --mode manual   전진/후진/좌회전/우회전 명령 대비 실제 속도 (기본값)
-  --mode auto     configs/robots.yaml 의 경로를 끝까지 자동 주행
+  --mode auto     빈 통로를 왕복하는 자동 주행
   --robot 이름    해당 로봇만 판정 (기본값: 모든 로봇). 씬에는 항상 모든 로봇이 있다
   --gui           창을 띄워서 실행
 종료 코드: 0 = 모두 통과, 1 = 실패 있음
@@ -117,6 +117,11 @@ def main():
     names = [args.robot] if args.robot else list(cfg["robots"])
     if args.robot and args.robot not in cfg["robots"]:
         raise ValueError(f"robots.yaml 에 없는 로봇: {args.robot}")
+    # 넓은 곳에서 시험한다: P40 은 서쪽 통로, RS6 는 동쪽 통로
+    lanes = {"p40": (-1.6, -2.0, 8.0), "rs6": (16.8, 1.0, 8.0)}
+    for r in cfg["robots"].values():
+        x, y0, y1 = lanes[r["type"]]
+        r.update(start=[x, y0, 90], route=[(x, y1), (x, y0)])
     stage = build_scene(app, cfg)
     env = IsaacEnv(stage, show_lidar=False)
     env.run_fast(render=args.gui)
