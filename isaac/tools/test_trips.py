@@ -77,6 +77,8 @@ def run(m, bots, tasks, limit, others=(), near=0.78):
     tasks = dict(zip([b.name for b in bots], tasks))
     while tasks:
         m.t += DT
+        for n, b in m.battery.items():
+            b.step(DT, m.state.get(n))
         now = [b.pos for b in bots]
         if now != before:
             before, moved = now, m.t
