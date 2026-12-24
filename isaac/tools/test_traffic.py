@@ -12,6 +12,7 @@ parser.add_argument("--time", type=float, default=600.0, help="운영 시간 (�
 parser.add_argument("--stuck", type=float, default=120.0, help="이만큼 서 있으면 막힌 것으로 본다 (초)")
 parser.add_argument("--inbound", type=float, help="입고 간격 (초). 없으면 robots.yaml 값")
 parser.add_argument("--seed", type=int, help="토트 배치와 주문 순서. 없으면 robots.yaml 값")
+parser.add_argument("--battery", nargs="*", default=[], help="배터리를 켜고 처음 잔량을 정한다. 예: RS6_02=29")
 parser.add_argument("--without", nargs="*", default=[], help="빼고 돌릴 로봇 이름")
 args, _ = parser.parse_known_args()
 
@@ -37,6 +38,10 @@ def main():
     cfg = load_config(ROOT / "configs" / "robots.yaml", ROOT)
     for n in args.without:
         del cfg["robots"][n]
+    for item in args.battery:
+        n, level = item.split("=")
+        cfg["battery"]["enabled"] = True
+        cfg["robots"][n]["battery"] = {"start": float(level)}
     if args.inbound:
         cfg["flow"]["inbound_every"] = args.inbound
     if args.seed is not None:
@@ -74,6 +79,8 @@ def main():
         x, y, yaw = r.pose2d()
         print(f"[테스트] {n}: ({x:.2f}, {y:.2f}, {math.degrees(yaw):.0f}도), 가장 오래 멈춘 시간 {longest[n]:.0f}초, "
               f"앞 {r.front[0]:.2f} m {r.front[1]}")
+    if m.battery:
+        print("[테스트] 배터리:", {n: f"{b.level:.0f}%" for n, b in m.battery.items()})
     total = {}
     for n in p40:
         for k, v in m.spent[n].items():
