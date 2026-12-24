@@ -38,14 +38,14 @@ Simulation and control system for an Autonomous Case-handling Robot (ACR) in aut
 - [x] 3단계: P40 과 RS6 를 잇는 물류 흐름 (각 1대)
 - [ ] 4단계: 여러 대 운영 (진행 중)
   - [x] RS6 4대
-  - [ ] P40 3대: 길을 비켜 가는 규칙
+  - [x] P40 3대: 길 예약, 선착순, 비켜 주기, 2차선
   - [ ] 충전
 
 ### 알려진 문제
 
-**P40 3대가 서로 길을 막아 멈춥니다.** 마주 오는 P40 끼리 비켜 가는 규칙이 아직 없어, 기본 설정으로 실행하면
-1~2분 안에 운반이 멈출 수 있습니다. 끊기지 않는 흐름을 보려면 `isaac/configs/robots.yaml` 에서
-`P40_02`, `P40_03` 을 지우고 실행하세요.
+- **출고가 느립니다.** 600초에 0~2건입니다. 막힘은 없고, 원인은 확인 중입니다.
+- 로봇은 시뮬레이터가 알려 주는 정확한 위치를 씁니다. SLAM 이나 QR 로 위치를 찾는 기능은 아직 없습니다.
+- 길이 정해져 있어, 앞에 장애물이 있으면 멈추고 돌아가지 못합니다.
 
 ## 실행
 
@@ -82,7 +82,15 @@ cd isaac
 | `tools/test_p40.py` | P40 이 토트를 들고 내려놓기 | 통과 |
 | `tools/test_mission.py --flow inbound` | 입고 → 보관 | 통과 |
 | `tools/test_mission.py --flow ship` | 주문 → PPS → 출고 | 통과 |
-| `tools/test_mission.py --flow return` | 주문 → PPS → 랙 복귀 | **실패** (P40 1대일 때는 통과) |
+| `tools/test_mission.py --flow return` | 주문 → PPS → 랙 복귀 | 통과 |
+| `tools/test_traffic.py` | P40 3대가 서로 막지 않는지 (600초) | 통과 |
+
+아래 두 개는 Isaac Sim 없이 `python3` 로 바로 실행합니다.
+
+| 명령 (`python3` 뒤에 입력) | 확인하는 것 | 결과 |
+|---|---|---|
+| `tools/test_reserve.py` | 길 예약 규칙 | 통과 |
+| `tools/test_trips.py` | 가짜 로봇 3대의 무작위 이동 | 통과 |
 
 ## 폴더
 
@@ -90,7 +98,7 @@ cd isaac
 isaac/
   main.py               실행 파일
   configs/robots.yaml   로봇, 토트, 물류 흐름 설정
-  acr/                  로봇 제어, 임무 관리, 컨베이어, 토트
+  acr/                  로봇 제어, 임무 관리, 교통 정리, 컨베이어, 토트
   assets/               로봇과 맵 USD
   tools/                USD 생성 스크립트와 자동 테스트
   docs/개발일지.md       문제, 실패한 시도, 해결 과정

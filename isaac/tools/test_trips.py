@@ -1,0 +1,146 @@
+"""P40 이 길을 잡고 비켜 가는 규칙을 가짜 로봇으로 빠르게 시험한다. Isaac Sim 없이 실행한다.
+
+실행:  python3 tools/test_trips.py
+  Mission 의 실제 이동 코드(p40_trip)를 그대로 쓰고, 로봇만 점으로 바꿔 직선으로 움직인다.
+  바퀴, 라이다, 토트는 확인하지 못하므로 tools/test_traffic.py 도 함께 돌려야 한다.
+"""
+import argparse
+import math
+import random
+import sys
+from itertools import combinations
+from multiprocessing import Pool
+from pathlib import Path
+from unittest.mock import MagicMock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.modules.setdefault("pxr", MagicMock())        # 이 테스트는 USD 를 쓰지 않는다
+
+from acr.mission import Mission
+from acr.traffic import Traffic
+
+DT, SPEED = 0.1, 0.8
+AISLES = [1.306, 3.918, 6.530, 9.142]
+DOCKS = [(-3.2, 0.6), (-3.2, 4.0), (-3.2, 7.4)]
+HOMES = [(-3.0, -1.2), (-3.0, -2.1), (-3.0, -3.0)]
+IN_AISLE = [0.36, 1.09, 1.81, 2.54]
+
+
+class Bot:
+    def __init__(self, name, pos):
+        self.name, self.pos = name, pos
+
+    def pose2d(self):
+        return (*self.pos, 0.0)
+
+    def go(self, x, y):
+        while (d := math.dist(self.pos, (x, y))) > 1e-6:
+            s = min(1.0, SPEED * DT / d)
+            self.pos = (self.pos[0] + (x - self.pos[0]) * s, self.pos[1] + (y - self.pos[1]) * s)
+            yield
+
+
+def world(starts):
+    """starts: [(위치, 통로 번호 또는 None)]"""
+    m = Mission.__new__(Mission)
+    m.t, m.aisles, m.log = 0.0, AISLES, lambda text: None
+    m.traffic, m.inside = Traffic(), {}
+    m.zone = dict.fromkeys(range(4))
+    m.waiting = {k: [] for k in m.zone}
+    m.blocked, m.home = {}, {}
+    bots = [Bot(f"P{i + 1}", p) for i, (p, _) in enumerate(starts)]
+    for b, h, (p, k) in zip(bots, HOMES, starts):
+        m.home[b.name] = h
+        m.traffic.shrink(b.name, [p])
+        m.inside[b.name] = k
+        if k is not None:
+            m.zone[k] = b.name
+    return m, bots
+
+
+def run(m, bots, tasks, limit, others=()):
+    """모두 끝나면 걸린 시간, 200초 동안 아무도 못 움직이면 None. 두 로봇이 닿을 만큼 가까우면 오류"""
+    before, moved = None, 0.0
+    tasks = dict(zip([b.name for b in bots], tasks))
+    while tasks:
+        m.t += DT
+        now = [b.pos for b in bots]
+        if now != before:
+            before, moved = now, m.t
+        if m.t > limit or m.t - moved > 200:
+            return None
+        for o in others:
+            next(o, None)
+        for n in list(tasks):
+            if next(tasks[n], "끝") == "끝":
+                del tasks[n]
+        for a, b in combinations(bots, 2):
+            if math.dist(a.pos, b.pos) < 0.78:
+                raise RuntimeError(f"{m.t:.1f}초에 {a.name} {a.pos} 와 {b.name} {b.pos} 가 너무 가깝습니다")
+    return m.t
+
+
+def swap():
+    """통로 안의 P1 은 PPS_1 로, PPS_1 앞의 P2 는 그 통로로: 서로의 자리를 원한다"""
+    m, bots = world([((0.36, AISLES[0]), 0), (DOCKS[1], None)])
+    return run(m, bots, [m.p40_trip(bots[0], DOCKS[1]), m.p40_trip(bots[1], (1.09, AISLES[0]), 0)], 300)
+
+
+def busy(seed, trips):
+    """3대가 무작위로 계속 오간다. RS6 도 가끔 통로를 쓴다"""
+    rng = random.Random(seed)
+    m, bots = world([(h, None) for h in HOMES])
+    goals = {}                       # 가는 중인 도크. PPS 예약처럼 같은 도크로 두 대가 가지는 않는다
+
+    def p40(b):
+        for _ in range(trips):
+            if rng.random() < 0.5:
+                d = rng.choice([d for d in DOCKS if d not in goals.values()])
+                goals[b.name] = d
+                yield from m.p40_trip(b, d)
+                goals.pop(b.name)
+            else:
+                k = rng.randrange(4)
+                yield from m.p40_trip(b, (rng.choice(IN_AISLE), AISLES[k]), k)
+            for _ in range(rng.randint(50, 150)):       # 토트를 들거나 내리는 시간
+                yield
+        yield from m.p40_trip(b, m.home[b.name])
+
+    def rs6(k):
+        r = Bot(f"RS6_{k + 1}", None)
+        for _ in range(trips // 2):
+            for _ in range(rng.randint(100, 600)):
+                yield
+            yield from m.enter(r, k)
+            for _ in range(rng.randint(100, 400)):
+                yield
+            m.exit(r, k)
+
+    return run(m, bots, [p40(b) for b in bots], trips * 400, [rs6(k) for k in range(4)])
+
+
+def trial(seed, trips):
+    try:
+        return busy(seed, trips)
+    except RuntimeError as ex:
+        return str(ex)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--seeds", type=int, default=20)
+    ap.add_argument("--trips", type=int, default=30, help="P40 한 대의 이동 횟수")
+    args = ap.parse_args()
+    failed = 0
+    t = swap()
+    print(f"[테스트] 서로의 자리로 가기: {'%.0f초' % t if t else '300초 안에 끝나지 않음'} | {'통과' if t else '실패'}")
+    failed += t is None
+    with Pool(min(8, args.seeds)) as pool:
+        results = pool.starmap(trial, [(s, args.trips) for s in range(args.seeds)])
+    times = [t for t in results if isinstance(t, float)]
+    stuck = [s for s, t in enumerate(results) if t is None]
+    near = [f"seed {s}: {t}" for s, t in enumerate(results) if isinstance(t, str)]
+    print(f"[테스트] 무작위 {args.seeds}회 x 3대 x {args.trips}번 이동: 완료 {len(times)}, 막힘 {len(stuck)} {stuck[:5]}, "
+          f"너무 가까움 {len(near)} {near[:2]}, 평균 {sum(times) / max(1, len(times)):.0f}초 | "
+          f"{'실패' if stuck or near else '통과'}")
+    sys.exit(1 if failed or stuck or near else 0)

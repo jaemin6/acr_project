@@ -1,0 +1,86 @@
+"""P40 여러 대가 서로 길을 막지 않는지 확인하는 테스트. 종료 코드: 0 = 통과, 1 = 실패
+
+실행:  <Isaac Sim 폴더>/python.sh tools/test_traffic.py --time 600
+  전체 물류 흐름을 그대로 돌리면서, 대기 자리가 아닌 곳에 오래 서 있는 P40 이 있으면 막힌 것으로 본다.
+"""
+import argparse
+import os
+import sys
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--time", type=float, default=600.0, help="운영 시간 (시뮬레이션 초)")
+parser.add_argument("--stuck", type=float, default=120.0, help="이만큼 서 있으면 막힌 것으로 본다 (초)")
+parser.add_argument("--inbound", type=float, help="입고 간격 (초). 없으면 robots.yaml 값")
+parser.add_argument("--seed", type=int, help="토트 배치와 주문 순서. 없으면 robots.yaml 값")
+args, _ = parser.parse_known_args()
+
+from isaacsim import SimulationApp
+
+app = SimulationApp({"headless": True})
+
+import math
+import traceback
+from itertools import combinations
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from acr.config import load_config
+from acr.controller import Controller
+from acr.scene import build_scene
+from acr.sim import IsaacEnv
+
+
+def main():
+    cfg = load_config(ROOT / "configs" / "robots.yaml", ROOT)
+    if args.inbound:
+        cfg["flow"]["inbound_every"] = args.inbound
+    if args.seed is not None:
+        cfg["totes"]["seed"] = args.seed
+    stage = build_scene(app, cfg)
+    env = IsaacEnv(stage, show_lidar=False)
+    env.run_fast()
+    ctl = Controller(env, cfg)
+    m = ctl.mission
+    p40 = {n: r for n, r in ctl.robots.items() if r.cfg["tool"] == "lifter"}
+    home = {n: r.pose2d()[:2] for n, r in p40.items()}
+    last = dict(home)                      # 마지막으로 움직였다고 본 위치
+    since = dict.fromkeys(p40, 0.0)        # 그때의 시각
+    longest = dict.fromkeys(p40, 0.0)      # 가장 오래 서 있던 시간
+    nearest, stuck, errors = (math.inf, ""), [], []
+    env.play()
+    while m.t < args.time and not stuck and not errors:
+        app.update()
+        ctl.update()
+        pos = {n: r.pose2d()[:2] for n, r in p40.items()}
+        for n, p in pos.items():
+            if math.dist(p, last[n]) > 0.05 or math.dist(p, home[n]) < 0.3:
+                last[n], since[n] = p, m.t
+            longest[n] = max(longest[n], m.t - since[n])
+            if m.t - since[n] > args.stuck:
+                stuck.append(n)
+        for a, b in combinations(pos, 2):
+            nearest = min(nearest, (math.dist(pos[a], pos[b]), f"{a}-{b} {m.t:.0f}초"))
+        errors = [f"{n}: {r.error}" for n, r in ctl.robots.items() if r.error]
+
+    print(f"[테스트] 시간 {m.t:.0f}초, 처리 {m.count}")
+    for n, r in p40.items():
+        x, y, yaw = r.pose2d()
+        print(f"[테스트] {n}: ({x:.2f}, {y:.2f}, {math.degrees(yaw):.0f}도), 가장 오래 멈춘 시간 {longest[n]:.0f}초, "
+              f"앞 {r.front[0]:.2f} m {r.front[1]}")
+    print(f"[테스트] P40 중심 사이 최소 거리: {nearest[0]:.2f} m ({nearest[1]})")
+    ok = not stuck and not errors
+    print(f"[테스트] 교통: {'; '.join(errors) or (f'막힘 {stuck}' if stuck else '막힘 없음')} | {'통과' if ok else '실패'}")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    code = 1
+    try:
+        code = main()
+    except Exception:
+        traceback.print_exc()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)   # app.close() 는 종료 코드를 0 으로 바꾸므로 직접 끝낸다
