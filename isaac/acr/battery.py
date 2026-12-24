@@ -34,7 +34,11 @@ class Battery:
 
     def done(self, kind, seconds):
         """kind 충전을 seconds 초 동안 했을 때, 이제 끝내도 되는지"""
-        raise NotImplementedError       # TODO 3
+        if self.level >= 100.0:
+            return True
+        if kind == URGENT:
+            return self.level >= self.cfg["urgent_full"]
+        return seconds >= self.cfg["idle_time"]
 
     def can_work(self, charger_free):
         """새 일을 받아도 되는지. charger_free 는 비어 있는 충전소가 있는지"""
