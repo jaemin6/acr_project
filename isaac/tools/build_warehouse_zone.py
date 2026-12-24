@@ -21,7 +21,8 @@ DOCK_X = -4.5                     # 작업 구역에서 P40 이 토트를 싣고
 BELT_L = 2.4                      # 컨베이어 길이
 # (이름, 종류, y)
 STATIONS = [("IN_1", "inbound", 0.6), ("PPS_1", "pps", 4.0), ("PPS_2", "pps", 7.4)]
-CHARGERS = {"P40": [(-7.4, -2.6), (-6.2, -2.6)], "RS6": [(18.6, 1.306), (18.6, 6.530)]}
+CHARGER_FRONT_Y = -0.35           # P40 이 충전소 앞에서 방향을 돌리는 y. 북쪽에서 남쪽을 보고 들어간다
+CHARGERS = {"P40": [(-5.9, -2.6), (-7.1, -2.6)], "RS6": [(18.6, 1.306), (18.6, 6.530)]}
 
 # ===== 랙 좌표 (왼쪽 아래 모서리)와 통로 중심 =====
 PAIR = 2 * RACK_D + AISLE_W       # 통로 하나와 양옆 랙이 차지하는 폭
@@ -179,9 +180,16 @@ for name, kind, y in STATIONS:
 for kind, points in CHARGERS.items():
     for k, (x, y) in enumerate(points):
         root = f"/World/Zone/Chargers/{kind}_{k + 1}"
-        UsdGeom.Xform.Define(stage, root)
-        box(root + "/body", (0.25, 0.45, 0.70), (x, y, 0.35), (0.88, 0.89, 0.90))
-        box(root + "/light", (0.26, 0.30, 0.03), (x, y, 0.60), (0.1, 0.9, 0.3), collide=False)
+        prim = UsdGeom.Xform.Define(stage, root).GetPrim()
+        w, d = (0.45, 0.25) if kind == "P40" else (0.25, 0.45)
+        box(root + "/body", (w, d, 0.70), (x, y, 0.35), (0.88, 0.89, 0.90))
+        box(root + "/light", (w * 0.7, d + 0.01, 0.03) if kind == "P40" else (0.26, 0.30, 0.03),
+            (x, y, 0.60), (0.1, 0.9, 0.3), collide=False)
+        if kind == "P40":
+            dock_y = y + d / 2 + 0.32 + 0.03          # 충전기 앞면 + P40 앞 길이 + 틈 3 cm
+            prim.CreateAttribute("acr:front", Sdf.ValueTypeNames.Float2).Set(Gf.Vec2f(x, CHARGER_FRONT_Y))
+            prim.CreateAttribute("acr:dock", Sdf.ValueTypeNames.Float2).Set(Gf.Vec2f(x, dock_y))
+            box(root + "/pad", (0.6, 0.8, 0.004), (x, dock_y, 0.002), (0.1, 0.6, 0.3), collide=False)
 
 print(f"구역 생성 완료: 랙 {len(RACKS)}개 ({BAYS}칸 x {AISLES * 2}줄 x {LEVELS}단), "
       f"통로 {[round(y, 3) for y in AISLE_Y]}, 작업 구역 {[n for n, _, _ in STATIONS]}")
