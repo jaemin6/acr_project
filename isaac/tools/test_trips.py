@@ -47,7 +47,7 @@ def world(starts):
     m.traffic, m.inside = Traffic(), {}
     m.zone = dict.fromkeys(range(4))
     m.waiting = {k: [] for k in m.zone}
-    m.blocked, m.home = {}, {}
+    m.blocked, m.home, m.state = {}, {}, {}
     bots = [Bot(f"P{i + 1}", p) for i, (p, _) in enumerate(starts)]
     for b, h, (p, k) in zip(bots, HOMES, starts):
         m.home[b.name] = h
