@@ -10,7 +10,7 @@ TOTES = dict(size=[0.60, 0.40, 0.34], mass=[3.0, 30.0], fill=0.6, fill_bottom=Fa
 FLOW = dict(enabled=True, inbound_every=60.0, inbound_max=1000, orders_after=0.0, orders_max=1000,
             work_sec=5.0, return_ratio=0.5)
 BATTERY = dict(enabled=False, start=100.0, drain_move=0.05, drain_idle=0.01, charge=0.10,
-               idle_low=60.0, idle_time=300.0, urgent_low=30.0, urgent_full=50.0, stop_low=25.0)
+               idle_low=60.0, idle_time=300.0, idle_max=1, urgent_low=30.0, urgent_full=50.0, stop_low=25.0)
 
 
 def load_config(path, root):

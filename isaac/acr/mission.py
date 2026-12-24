@@ -11,8 +11,8 @@ import random
 from collections import deque
 from dataclasses import dataclass
 
-from .battery import Battery
-from .charger import find_chargers
+from .battery import URGENT, Battery
+from .charger import find_chargers, find_free
 from .duty import Duty
 from .fork import Fork
 from .lifter import RAISE, Lifter
@@ -276,6 +276,24 @@ class Mission:
         if self.zone[k] == bot.name:
             self.zone[k] = None
 
+    # --- 충전
+    def book_charger(self, bot, kind, reason):
+        """쓸 수 있는 충전소를 잡아 돌려준다. 없으면 None"""
+        c = find_free(self.chargers, kind, reason, self.cfg["battery"]["idle_max"], bot.pose2d()[:2])
+        if c:
+            c.user, c.reason = bot.name, reason
+            self.log(f"{bot.name}: {reason} {c.name} 로 ({self.battery[bot.name].level:.0f}%)")
+        return c
+
+    def fill(self, bot, c):
+        """충전소에 선 채로 충전이 끝날 때까지 기다린다"""
+        battery, t0 = self.battery[bot.name], self.t
+        self.state[bot.name] = "충전"
+        while not battery.done(c.reason, self.t - t0):
+            yield
+        self.state[bot.name] = "이동"
+        self.log(f"{bot.name}: 충전 끝 ({battery.level:.0f}%, {self.t - t0:.0f}초)")
+
     # --- P40
     def p40_loop(self, bot, lift):
         resting = True
@@ -397,19 +415,19 @@ class Mission:
             to = None if queue else self.duty.pick(bot.name, bot.pose2d()[1])
             battery = self.battery.get(bot.name)
             if battery:
-                free = any(c.kind == "rs6" and c.user is None for c in self.chargers)
                 kind = battery.need(idle=not queue and to is None)
-                if kind and free:
+                charger = kind and self.book_charger(bot, "rs6", kind)
+                if charger:
                     self.state[bot.name] = "이동"
                     yield from self.rs6_clear(bot, fork, k, yaw)
-                    yield from self.rs6_charge(bot, fork, yaw, kind, k)
+                    yield from self.rs6_charge(bot, fork, yaw, charger, k)
                     while (k := self.duty.pick(bot.name, bot.pose2d()[1])) is None:
                         yield                            # 맡을 통로가 날 때까지 충전소에 있는다
                     self.log(f"{bot.name}: 충전소에서 {k + 1}번 통로로")
                     self.duty.take(bot.name, k)
                     yield from self.rs6_move(bot, fork, k, yaw)
                     continue
-                if not battery.can_work(free):           # 충전소가 날 때까지 일을 받지 않는다
+                if not battery.can_work(find_free(self.chargers, "rs6", URGENT, 0, bot.pose2d()[:2]) is not None):           # 충전소가 날 때까지 일을 받지 않는다
                     yield from self.rs6_clear(bot, fork, k, yaw)
                     self.state[bot.name] = "일 없음"
                     yield
@@ -493,17 +511,9 @@ class Mission:
                 if charger:
                     charger.user = None
 
-    def rs6_charge(self, bot, fork, yaw, kind, old=None):
-        """충전소로 가서 kind 충전을 한다. old 는 지금 있는 통로. 나올 때는 rs6_move 를 쓴다"""
-        y = bot.pose2d()[1]
-        c = min((c for c in self.chargers if c.kind == "rs6" and c.user is None), key=lambda c: abs(c.dock[1] - y))
-        c.user = bot.name
-        self.log(f"{bot.name}: {kind} {c.name} 로 ({self.battery[bot.name].level:.0f}%)")
+    def rs6_charge(self, bot, fork, yaw, c, old=None):
+        """잡아 둔 충전소 c 로 가서 충전한다. old 는 지금 있는 통로. 나올 때는 rs6_move 를 쓴다"""
         yield from self.rs6_road(bot, fork, c.dock[1], c.front[0], yaw, old)
         yield from bot.line(*c.dock, yaw, 0.3, safe=False)
         self.road.leave(bot.name)
-        self.state[bot.name], t0 = "충전", self.t
-        while not self.battery[bot.name].done(kind, self.t - t0):
-            yield
-        self.state[bot.name] = "이동"
-        self.log(f"{bot.name}: 충전 끝 ({self.battery[bot.name].level:.0f}%, {self.t - t0:.0f}초)")
+        yield from self.fill(bot, c)

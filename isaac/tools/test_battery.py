@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from acr.battery import IDLE, URGENT, Battery
+from acr.charger import Charger, find_free
 
 CFG = dict(start=50.0, drain_move=0.05, drain_idle=0.01, charge=0.10,
            idle_low=60.0, idle_time=300.0, urgent_low=30.0, urgent_full=50.0, stop_low=25.0)
@@ -79,5 +80,20 @@ check("29%, 충전소 있음: 충전하러 간다", lambda: can_work(29.0, True)
 check("29%, 충전소 없음: 조금 더 일한다", lambda: can_work(29.0, False), True)
 check("25%, 충전소 없음: 조금 더 일한다", lambda: can_work(25.0, False), True)
 check("24%, 충전소 없음: 대기한다", lambda: can_work(24.0, False), False)
+# 충전소 고르기: 유휴 충전은 한 번에 한 대
+C = [Charger("P1", "p40", (0, 0), (0, 0)), Charger("P2", "p40", (5, 0), (5, 0)), Charger("R1", "rs6", (1, 0), (1, 0))]
+
+
+def pick(reason):
+    c = find_free(C, "p40", reason, 1, (1, 0))
+    return c and c.name
+
+
+check("가까운 충전소를 고른다", lambda: pick(IDLE), "P1")
+C[0].user, C[0].reason = "A", IDLE
+check("유휴 충전은 한 대만", lambda: pick(IDLE), None)
+check("남은 자리는 긴급 충전이 쓴다", lambda: pick(URGENT), "P2")
+C[1].user, C[1].reason = "B", URGENT
+check("모두 찼으면 없음", lambda: pick(URGENT), None)
 print(f"[테스트] {total - len(failed)}/{total} 통과")
 sys.exit(1 if failed else 0)

@@ -65,7 +65,7 @@ def main():
         if not ok:
             failed.append(label)
 
-    ok, sec, err = run("충전", 150.0, (a, m.rs6_charge(a, m.tools[A], 0.0, URGENT, 0)))
+    ok, sec, err = run("충전", 150.0, (a, m.rs6_charge(a, m.tools[A], 0.0, m.book_charger(a, "rs6", URGENT), 0)))
     x, y, yaw = a.pose2d()
     c = next((c for c in m.chargers if c.user == A), None)
     off = math.dist((x, y), c.dock) if c else math.inf
