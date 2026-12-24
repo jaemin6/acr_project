@@ -69,7 +69,7 @@ def main():
     x, y, yaw = a.pose2d()
     c = next((c for c in m.chargers if c.user == A), None)
     off = math.dist((x, y), c.dock) if c else math.inf
-    check("충전소에서 충전", ok and off < 0.02 and m.battery[A].level >= 50.0,
+    check("충전소에서 충전", ok and off < 0.02 and m.battery[A].level >= 49.9,   # 끝난 직후 조금 줄어든다
           f"{err}{sec:.0f}초, 위치 ({x:.2f}, {y:.2f}), 충전 위치에서 {off * 1000:.0f} mm, 잔량 {m.battery[A].level:.0f}%")
     check("통로 내놓기", m.duty.owner[0] is None, f"1번 통로 주인 {m.duty.owner[0]}")
 
