@@ -76,7 +76,7 @@ class Mission:
             if r.cfg["tool"] == "fork":
                 k = min(self.zone, key=lambda i: abs(self.aisles[i] - y))
                 self.duty.take(n, k)
-                self.served.add(k)
+                self.served = set(self.zone)     # 주인 없는 통로도 다른 RS6 가 맡는다
                 r.run(self.rs6_loop(r, self.tools[n], k))
             else:
                 self.home[n] = r.pose2d()[:2]
@@ -381,9 +381,17 @@ class Mission:
         yaw = 0.0 if math.cos(home[2]) > 0 else math.pi     # 통로에서는 돌 수 없어 방향을 유지한다
         axis = self.env.pose(bot.root + "/fork_rotate") * self.env.pose(bot.base).GetInverse()
         self.fork_x = axis.ExtractTranslation()[0]
-        queue = self.duty.jobs[k]
         while True:
+            queue = self.duty.jobs[k]
             if not queue:
+                to = self.duty.pick(bot.name, bot.pose2d()[1])
+                if to is not None:
+                    self.log(f"{bot.name}: {k + 1}번 통로에서 {to + 1}번 통로로")
+                    self.duty.take(bot.name, to)
+                    yield from self.rs6_clear(bot, fork, k, yaw)
+                    yield from self.rs6_move(bot, fork, to, yaw)
+                    k = to
+                    continue
                 yield from self.rs6_clear(bot, fork, k, yaw)
                 yield
                 continue
