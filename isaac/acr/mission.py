@@ -160,9 +160,9 @@ class Mission:
                     self.arrive(s)
                 elif s.tote and not s.moving and s.tote not in self.busy:
                     self.take_in(s.tote, s, lambda: self.add("stored"))
-        # 주문: 한 번에 PPS 수만큼만 꺼낸다
+        # 주문: PPS 로 오는 중인 토트가 PPS 수보다 적으면 다음 것을 꺼낸다
         pps = [s for s in self.stations if s.kind == "pps"]
-        active = self.count["orders"] - self.count["shipped"] - self.count["returned"]
+        active = self.count["orders"] - self.count["picked"]
         if self.count["orders"] < f["orders_max"] and active < len(pps) and self.t >= f["orders_after"]:
             self.order()
 
