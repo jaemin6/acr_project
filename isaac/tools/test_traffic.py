@@ -12,6 +12,7 @@ parser.add_argument("--time", type=float, default=600.0, help="운영 시간 (�
 parser.add_argument("--stuck", type=float, default=120.0, help="이만큼 서 있으면 막힌 것으로 본다 (초)")
 parser.add_argument("--inbound", type=float, help="입고 간격 (초). 없으면 robots.yaml 값")
 parser.add_argument("--seed", type=int, help="토트 배치와 주문 순서. 없으면 robots.yaml 값")
+parser.add_argument("--without", nargs="*", default=[], help="빼고 돌릴 로봇 이름")
 args, _ = parser.parse_known_args()
 
 from isaacsim import SimulationApp
@@ -34,6 +35,8 @@ from acr.sim import IsaacEnv
 
 def main():
     cfg = load_config(ROOT / "configs" / "robots.yaml", ROOT)
+    for n in args.without:
+        del cfg["robots"][n]
     if args.inbound:
         cfg["flow"]["inbound_every"] = args.inbound
     if args.seed is not None:
@@ -65,6 +68,8 @@ def main():
         errors = [f"{n}: {r.error}" for n, r in ctl.robots.items() if r.error]
 
     print(f"[테스트] 시간 {m.t:.0f}초, 처리 {m.count}")
+    print("[테스트] 통로 담당:", {k + 1: n for k, n in m.duty.owner.items()},
+          "쌓인 일:", {k + 1: len(j) for k, j in m.duty.jobs.items()})
     for n, r in p40.items():
         x, y, yaw = r.pose2d()
         print(f"[테스트] {n}: ({x:.2f}, {y:.2f}, {math.degrees(yaw):.0f}도), 가장 오래 멈춘 시간 {longest[n]:.0f}초, "
