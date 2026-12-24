@@ -17,7 +17,7 @@ from .station import find_stations
 from .totes import TOTES, add_tote, read_slots
 from .traffic import Traffic
 
-CORRIDOR_X = -1.6      # P40 이 남북으로 다니는 길
+LANES = (-2.15, -1.3)  # P40 이 남북으로 다니는 두 길: 작업 구역 쪽, 랙 쪽
 DOCK_ENTRY = 1.3       # 도크 앞에서 방향을 맞추는 거리
 SWAP_BAYS = 2          # 교환 구역의 칸 수
 RS6_CLEAR_X = 4.2      # RS6 가 이보다 동쪽이면 교환 구역을 완전히 비운 것
@@ -307,16 +307,21 @@ class Mission:
         yield from self.p40_drive(bot, path, k)
 
     def book(self, bot, goal, k):
-        """goal 까지 길을 예약하고 돌려준다. 막혀 있으면 누가 막는지 적어 두고 None"""
+        """goal 까지 길을 예약하고 돌려준다. 두 길이 모두 막혀 있으면 누가 막는지 적어 두고 None"""
         x, y, _ = bot.pose2d()
-        if k is not None and k == self.inside.get(bot.name):     # 같은 통로 안에서는 바로 간다
-            path = [(x, y), goal]
-        else:
-            path = [(x, y), (CORRIDOR_X, y), (CORRIDOR_X, goal[1]), goal]
-        if self.traffic.reserve(bot.name, path):
-            self.blocked.pop(bot.name, None)
-            return path
-        self.blocked[bot.name] = self.traffic.blockers(bot.name, path)
+        old = self.inside.get(bot.name)
+        if k is not None and k == old:           # 같은 통로 안에서는 바로 간다
+            paths = [[(x, y), goal]]
+        else:                                    # 지금 있는 쪽의 길을 먼저 본다
+            lanes = LANES if old is None else LANES[::-1]
+            paths = [[(x, y), (lane, y), (lane, goal[1]), goal] for lane in lanes]
+        blockers = set()
+        for path in paths:
+            if self.traffic.reserve(bot.name, path):
+                self.blocked.pop(bot.name, None)
+                return path
+            blockers.update(self.traffic.blockers(bot.name, path))
+        self.blocked[bot.name] = blockers
         return None
 
     def in_the_way(self, bot):
