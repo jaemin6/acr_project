@@ -63,7 +63,7 @@ def main():
         ctl.update()
         pos = {n: r.pose2d()[:2] for n, r in p40.items()}
         for n, p in pos.items():
-            if math.dist(p, last[n]) > 0.05 or math.dist(p, home[n]) < 0.3:
+            if math.dist(p, last[n]) > 0.05 or math.dist(p, home[n]) < 0.3 or m.state[n] == "충전":
                 last[n], since[n] = p, m.t
             longest[n] = max(longest[n], m.t - since[n])
             if m.t - since[n] > args.stuck:
