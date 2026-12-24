@@ -16,6 +16,8 @@ from unittest.mock import MagicMock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.modules.setdefault("pxr", MagicMock())        # 이 테스트는 USD 를 쓰지 않는다
 
+from acr.battery import URGENT, Battery
+from acr.charger import Charger
 from acr.duty import Duty
 from acr.mission import RS6_AHEAD, RS6_GAP, Mission
 from acr.traffic import Traffic
@@ -29,7 +31,7 @@ IN_AISLE = [0.36, 1.09, 1.81, 2.54]
 
 class Bot:
     def __init__(self, name, pos):
-        self.name, self.pos = name, pos
+        self.name, self.pos, self.charged = name, pos, 0
 
     def pose2d(self):
         return (*self.pos, 0.0)
@@ -40,6 +42,13 @@ class Bot:
             self.pos = (self.pos[0] + (x - self.pos[0]) * s, self.pos[1] + (y - self.pos[1]) * s)
             yield
 
+    def line(self, x, y, yaw, vmax=None, safe=True):
+        yield from self.go(x, y)
+
+    def face(self, yaw):
+        for _ in range(20):
+            yield
+
 
 def world(starts):
     """starts: [(위치, 통로 번호 또는 None)]"""
@@ -48,7 +57,10 @@ def world(starts):
     m.traffic, m.inside = Traffic(), {}
     m.zone = dict.fromkeys(range(4))
     m.waiting = {k: [] for k in m.zone}
-    m.blocked, m.home, m.state = {}, {}, {}
+    m.blocked, m.home, m.state, m.battery = {}, {}, {}, {}
+    m.cfg = {"battery": dict(start=29.0, drain_move=0.05, drain_idle=0.01, charge=1.0, idle_low=60.0,
+                             idle_time=30.0, idle_max=1, urgent_low=30.0, urgent_full=50.0, stop_low=25.0)}
+    m.chargers = [Charger(f"P40_{i + 1}", "p40", (x, -0.35), (x, -2.125)) for i, x in enumerate((-5.9, -7.1))]
     bots = [Bot(f"P{i + 1}", p) for i, (p, _) in enumerate(starts)]
     for b, h, (p, k) in zip(bots, HOMES, starts):
         m.home[b.name] = h
@@ -95,6 +107,12 @@ def busy(seed, trips):
 
     def p40(b):
         for _ in range(trips):
+            c = rng.random() < 0.25 and m.book_charger(b, "p40", URGENT)
+            if c:
+                b.charged += 1
+                yield from m.p40_charge(b, c)
+                m.battery[b.name].level = 29.0
+                continue
             if rng.random() < 0.5:
                 d = rng.choice([d for d in DOCKS if d not in goals.values()])
                 goals[b.name] = d
@@ -106,6 +124,9 @@ def busy(seed, trips):
             for _ in range(rng.randint(50, 150)):       # 토트를 들거나 내리는 시간
                 yield
         yield from m.p40_trip(b, m.home[b.name])
+
+    for b in bots:
+        m.battery[b.name] = Battery(m.cfg["battery"])
 
     def rs6(k):
         r = Bot(f"RS6_{k + 1}", None)
@@ -133,7 +154,6 @@ def shift(seed, trips):
     """RS6 3대가 통로 4개를 옮겨 다닌다. 모두 끝나면 True, 막히면 None"""
     rng = random.Random(seed)
     m, _ = world([])
-    m.chargers = []
     m.road, m.duty = Traffic(RS6_GAP, RS6_AHEAD), Duty(AISLES)
     bots = [Rs6(f"RS6_{k + 1}", (7.0, AISLES[k])) for k in range(3)]
     fork = MagicMock(cmd={"lift": 0.0})
