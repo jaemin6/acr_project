@@ -23,6 +23,7 @@ DOCK_ENTRY = 1.3       # 도크 앞에서 방향을 맞추는 거리
 SWAP_BAYS = 2          # 교환 구역의 칸 수
 RS6_CLEAR_X = 4.2      # RS6 가 이보다 동쪽이면 교환 구역을 완전히 비운 것
 EAST_X = 16.2          # RS6 가 옆 통로로 넘어가는 길. 랙 동쪽 끝과 충전소 사이
+RS6_GAP, RS6_AHEAD = 2.1, 0.65     # 길 예약 간격: 두 대가 제자리에서 돌아도 닿지 않게 (회전 반경 1.03), 라이다 정지 거리 0.6
 AISLE_X = 7.0          # RS6 가 통로에 들어가 멈추는 위치
 TRAVEL_LIFT = 0.8      # RS6 가 멀리 움직일 때 포크 높이 상한 (m)
 
@@ -61,6 +62,7 @@ class Mission:
         self.waiting = {k: [] for k in self.zone}               # 교환 구역 -> 기다리는 순서
         self.served = set()             # RS6 가 일하는 통로
         self.traffic = Traffic()
+        self.road = Traffic(RS6_GAP, RS6_AHEAD)     # RS6 가 옆 통로로 넘어가는 동쪽 길
         self.inside = {}                # P40 -> 들어가 있는 통로
         self.blocked = {}               # 기다리는 P40 -> 길을 막고 있는 P40 들
         self.home = {}                  # P40 -> 대기 자리
@@ -423,8 +425,19 @@ class Mission:
         """통로 k 로 옮겨 간다: 동쪽 길로 나와서 옆으로 간 뒤 다시 통로로 들어간다"""
         if fork.cmd["lift"] > TRAVEL_LIFT:
             yield from fork.move(lift=TRAVEL_LIFT)
+        x, y0, _ = bot.pose2d()
         y = self.aisles[k]
-        yield from bot.line(EAST_X, bot.pose2d()[1], yaw)
-        yield from bot.go(EAST_X, y)
-        yield from bot.face(yaw)
-        yield from bot.line(AISLE_X, y, yaw)             # 방향을 유지한 채 통로로 들어간다
+        path = [(x, y0), (EAST_X, y0), (EAST_X, y), (AISLE_X, y)]
+        self.road.shrink(bot.name, path[:1])
+        while not self.road.reserve(bot.name, path):
+            yield
+
+        def aside():
+            yield from bot.go(EAST_X, y)
+            yield from bot.face(yaw)
+        # 통로에서는 방향을 유지한 채 앞뒤로만 움직인다
+        for i, leg in enumerate((bot.line(EAST_X, y0, yaw), aside(), bot.line(AISLE_X, y, yaw)), 1):
+            for _ in leg:
+                self.road.shrink(bot.name, [bot.pose2d()[:2]] + path[i:])
+                yield
+        self.road.leave(bot.name)
