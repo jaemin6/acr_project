@@ -460,3 +460,8 @@ class Mission:
             if i == 1 and old is not None:
                 self.duty.leave(bot.name, old)           # 완전히 나온 뒤에 내놓는다
         self.road.leave(bot.name)
+
+    def rs6_charge(self, bot, fork, yaw, kind, old=None):
+        """충전소로 가서 kind 충전을 한다. old 는 지금 있는 통로. 나올 때는 rs6_move 를 쓴다"""
+        raise NotImplementedError
+        yield
