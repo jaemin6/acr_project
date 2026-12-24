@@ -75,8 +75,8 @@ def main():
         print(f"[테스트] {n}: ({x:.2f}, {y:.2f}, {math.degrees(yaw):.0f}도), 가장 오래 멈춘 시간 {longest[n]:.0f}초, "
               f"앞 {r.front[0]:.2f} m {r.front[1]}")
     total = {}
-    for spent in m.spent.values():
-        for k, v in spent.items():
+    for n in p40:
+        for k, v in m.spent[n].items():
             total[k] = total.get(k, 0.0) + v
     print("[테스트] P40 이 쓴 시간:", ", ".join(f"{k} {100 * v / sum(total.values()):.0f}%"
                                          for k, v in sorted(total.items(), key=lambda i: -i[1])))

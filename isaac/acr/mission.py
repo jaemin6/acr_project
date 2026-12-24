@@ -11,6 +11,7 @@ import random
 from collections import deque
 from dataclasses import dataclass
 
+from .battery import Battery
 from .duty import Duty
 from .fork import Fork
 from .lifter import RAISE, Lifter
@@ -66,12 +67,16 @@ class Mission:
         self.inside = {}                # P40 -> 들어가 있는 통로
         self.blocked = {}               # 기다리는 P40 -> 길을 막고 있는 P40 들
         self.home = {}                  # P40 -> 대기 자리
-        self.state = {}                 # P40 -> 지금 하는 일
-        self.spent = {}                 # P40 -> {하는 일: 쓴 시간(초)}
+        self.state = {}                 # 로봇 -> 지금 하는 일
+        self.spent = {}                 # 로봇 -> {하는 일: 쓴 시간(초)}
+        self.battery = {}               # 로봇 -> 배터리. 충전 기능을 끄면 비어 있다
         self.count = dict(inbound=0, stored=0, orders=0, picked=0, shipped=0, returned=0)
         self.timers = []
         self.t = self.next_inbound = 0.0
         for n, r in self.robots.items():
+            self.state[n], self.spent[n] = "일 없음", {}
+            if self.cfg["battery"]["enabled"]:
+                self.battery[n] = Battery({**self.cfg["battery"], **r.battery})
             y = self.env.pose(r.base).ExtractTranslation()[1]
             if r.cfg["tool"] == "fork":
                 k = min(self.zone, key=lambda i: abs(self.aisles[i] - y))
@@ -80,7 +85,6 @@ class Mission:
                 r.run(self.rs6_loop(r, self.tools[n], k))
             else:
                 self.home[n] = r.pose2d()[:2]
-                self.state[n], self.spent[n] = "일 없음", {}
                 self.traffic.shrink(n, [self.home[n]])
                 r.run(self.p40_loop(r, self.tools[n]))
 
@@ -111,6 +115,8 @@ class Mission:
         self.t += dt
         for n, s in self.state.items():
             self.spent[n][s] = self.spent[n].get(s, 0.0) + dt
+            if n in self.battery:
+                self.battery[n].step(dt, s)
         for n, tool in self.tools.items():
             if self.robots[n].error:
                 tool.hold()
@@ -388,13 +394,16 @@ class Mission:
                 if to is not None:
                     self.log(f"{bot.name}: {k + 1}번 통로에서 {to + 1}번 통로로")
                     self.duty.take(bot.name, to)
+                    self.state[bot.name] = "이동"
                     yield from self.rs6_clear(bot, fork, k, yaw)
                     yield from self.rs6_move(bot, fork, to, yaw, k)
                     k = to
                     continue
                 yield from self.rs6_clear(bot, fork, k, yaw)
+                self.state[bot.name] = "일 없음"
                 yield
                 continue
+            self.state[bot.name] = "일하는 중"
             job = queue.popleft()
             self.log(f"{bot.name}: {self.label(job.tote)} {self.label(job.src)} -> {self.label(job.dst)}")
             yield from self.rs6_goto(bot, fork, k, yaw, tuple(self.env.pose(job.tote).ExtractTranslation()))
