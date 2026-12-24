@@ -14,6 +14,8 @@ class Controller:
         self.env, self.settings = env, cfg["settings"]
         self.robots = {n: Robot(env, n, cfg["types"][r["type"]], r["route"], self.settings)
                        for n, r in cfg["robots"].items()}
+        for n, r in cfg["robots"].items():
+            self.robots[n].battery = r.get("battery") or {}      # 이 로봇만 다르게 쓸 배터리 설정
         self.order = list(self.robots)
         self.selected = self.order[0] if self.order else None
         self.t = 0.0

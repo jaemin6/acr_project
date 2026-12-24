@@ -56,6 +56,9 @@ def load_config(path, root):
             errors.append(f"robots.{name}: 없는 종류 '{r.get('type')}'")
         if len(r.get("start") or []) != 3:
             errors.append(f"robots.{name}: start 는 [x, y, 방향] 이어야 합니다")
+        r["battery"] = r.get("battery") or {}
+        if set(r["battery"]) - set(BATTERY):
+            errors.append(f"robots.{name}: battery 에 없는 설정 {sorted(set(r['battery']) - set(BATTERY))}")
         r["route"] = [tuple(p) for p in r.get("route") or []]
         if any(len(p) != 2 for p in r["route"]):
             errors.append(f"robots.{name}: route 는 [[x, y], ...] 이어야 합니다")
