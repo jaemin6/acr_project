@@ -22,11 +22,12 @@ BELT_L = 2.4                      # 컨베이어 길이
 # (이름, 종류, y)
 STATIONS = [("IN_1", "inbound", 0.6), ("PPS_1", "pps", 4.0), ("PPS_2", "pps", 7.4)]
 CHARGER_FRONT_Y = -0.35           # P40 이 충전소 앞에서 방향을 돌리는 y. 북쪽에서 남쪽을 보고 들어간다
-CHARGERS = {"P40": [(-5.9, -2.6), (-7.1, -2.6)], "RS6": [(18.6, 1.306), (18.6, 6.530)]}
+CHARGERS = {"P40": [(-5.9, -2.6), (-7.1, -2.6)], "RS6": []}    # RS6 는 통로마다 하나씩 (AISLE_Y 뒤에서 채움)
 
 # ===== 랙 좌표 (왼쪽 아래 모서리)와 통로 중심 =====
 PAIR = 2 * RACK_D + AISLE_W       # 통로 하나와 양옆 랙이 차지하는 폭
 AISLE_Y = [k * PAIR + RACK_D + AISLE_W / 2 for k in range(AISLES)]
+CHARGERS["RS6"] = [(18.6, y) for y in AISLE_Y]   # 통로에서 곧장 들어간다. 돌거나 서로 비킬 필요가 없다
 RACKS = [(b * RACK_W, k * PAIR + dy) for k in range(AISLES)
          for dy in (0.0, RACK_D + AISLE_W) for b in range(BAYS)]
 
@@ -185,7 +186,13 @@ for kind, points in CHARGERS.items():
         box(root + "/body", (w, d, 0.70), (x, y, 0.35), (0.88, 0.89, 0.90))
         box(root + "/light", (w * 0.7, d + 0.01, 0.03) if kind == "P40" else (0.26, 0.30, 0.03),
             (x, y, 0.60), (0.1, 0.9, 0.3), collide=False)
-        if kind == "P40":
+        prim.CreateAttribute("acr:kind", Sdf.ValueTypeNames.String).Set(kind.lower())
+        if kind == "RS6":
+            dock_x = x - w / 2 - 0.90 - 0.03          # 충전기 앞면 - RS6 앞 길이 - 틈 3 cm
+            prim.CreateAttribute("acr:front", Sdf.ValueTypeNames.Float2).Set(Gf.Vec2f(dock_x - 1.3, y))
+            prim.CreateAttribute("acr:dock", Sdf.ValueTypeNames.Float2).Set(Gf.Vec2f(dock_x, y))
+            box(root + "/pad", (1.8, 1.0, 0.004), (dock_x, y, 0.002), (0.1, 0.6, 0.3), collide=False)
+        else:
             dock_y = y + d / 2 + 0.32 + 0.03          # 충전기 앞면 + P40 앞 길이 + 틈 3 cm
             prim.CreateAttribute("acr:front", Sdf.ValueTypeNames.Float2).Set(Gf.Vec2f(x, CHARGER_FRONT_Y))
             prim.CreateAttribute("acr:dock", Sdf.ValueTypeNames.Float2).Set(Gf.Vec2f(x, dock_y))
