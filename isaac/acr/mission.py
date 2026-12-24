@@ -119,21 +119,26 @@ class Mission:
     def aisle_of(self, slot):
         return min(self.zone, key=lambda i: abs(self.aisles[i] - slot.pos[1]))
 
-    def free_slot(self, upper, near=None):
-        """RS6 가 맡은 통로의 빈자리. near 가 있으면 같은 통로에서 가장 가까운 자리"""
+    def load(self, k):
+        """통로가 얼마나 바쁜지: 교환 구역 맨 아래 단에 있거나 올 예정인 토트 수"""
+        return sum(1 for i in self.where if self.slots[i].level == 1 and self.aisle_of(self.slots[i]) == k)
+
+    def free_slot(self, k, near=None):
+        """통로 k 의 빈자리. near 가 없으면 맨 아래 단, 있으면 near 에서 가장 가까운 위 단"""
         found = [s for s in self.slots.values()
-                 if s.id not in self.where and (s.level > 1) == upper
-                 and self.aisle_of(s) in self.keeper and (upper or s.bay <= SWAP_BAYS)
-                 and (near is None or self.aisle_of(s) == self.aisle_of(near))]
-        if not found:
-            return None
-        return min(found, key=lambda s: (abs(s.pos[0] - near.pos[0]) + s.level * 0.5) if near else s.id)
+                 if s.id not in self.where and self.aisle_of(s) == k
+                 and (s.level > 1 if near else s.level == 1 and s.bay <= SWAP_BAYS)]
+        return min(found, default=None,
+                   key=lambda s: (abs(s.pos[0] - near.pos[0]) + s.level * 0.5) if near else s.id)
 
     def take_in(self, tote, station, then):
-        """작업 구역의 토트를 랙 위 단까지 넣는 일을 만든다. 자리가 없으면 False"""
-        low = self.free_slot(upper=False)
-        high = low and self.free_slot(upper=True, near=low)
-        if not high:
+        """작업 구역의 토트를 랙 위 단까지 넣는 일을 만든다. 한가한 통로부터 보고, 자리가 없으면 False"""
+        for k in sorted(self.keeper, key=self.load):
+            low = self.free_slot(k)
+            high = low and self.free_slot(k, near=low)
+            if high:
+                break
+        else:
             return False
         self.where[low.id] = self.where[high.id] = "예약"
         rs6 = self.keeper[self.aisle_of(low)]
