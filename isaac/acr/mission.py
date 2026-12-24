@@ -394,8 +394,27 @@ class Mission:
         self.fork_x = axis.ExtractTranslation()[0]
         while True:
             queue = self.duty.jobs[k]
+            to = None if queue else self.duty.pick(bot.name, bot.pose2d()[1])
+            battery = self.battery.get(bot.name)
+            if battery:
+                free = any(c.kind == "rs6" and c.user is None for c in self.chargers)
+                kind = battery.need(idle=not queue and to is None)
+                if kind and free:
+                    self.state[bot.name] = "이동"
+                    yield from self.rs6_clear(bot, fork, k, yaw)
+                    yield from self.rs6_charge(bot, fork, yaw, kind, k)
+                    while (k := self.duty.pick(bot.name, bot.pose2d()[1])) is None:
+                        yield                            # 맡을 통로가 날 때까지 충전소에 있는다
+                    self.log(f"{bot.name}: 충전소에서 {k + 1}번 통로로")
+                    self.duty.take(bot.name, k)
+                    yield from self.rs6_move(bot, fork, k, yaw)
+                    continue
+                if not battery.can_work(free):           # 충전소가 날 때까지 일을 받지 않는다
+                    yield from self.rs6_clear(bot, fork, k, yaw)
+                    self.state[bot.name] = "일 없음"
+                    yield
+                    continue
             if not queue:
-                to = self.duty.pick(bot.name, bot.pose2d()[1])
                 if to is not None:
                     self.log(f"{bot.name}: {k + 1}번 통로에서 {to + 1}번 통로로")
                     self.duty.take(bot.name, to)
