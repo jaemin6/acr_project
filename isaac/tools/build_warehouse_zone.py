@@ -27,7 +27,7 @@ CHARGERS = {"P40": [(-5.9, -2.6), (-7.1, -2.6)], "RS6": []}    # RS6 는 통로�
 # ===== 랙 좌표 (왼쪽 아래 모서리)와 통로 중심 =====
 PAIR = 2 * RACK_D + AISLE_W       # 통로 하나와 양옆 랙이 차지하는 폭
 AISLE_Y = [k * PAIR + RACK_D + AISLE_W / 2 for k in range(AISLES)]
-CHARGERS["RS6"] = [(18.6, y) for y in AISLE_Y]   # 통로에서 곧장 들어간다. 돌거나 서로 비킬 필요가 없다
+CHARGERS["RS6"] = [(19.9, y) for y in AISLE_Y]   # 통로에서 곧장 들어간다. 랙과의 사이는 RS6 가 옆 통로로 넘어가는 길
 RACKS = [(b * RACK_W, k * PAIR + dy) for k in range(AISLES)
          for dy in (0.0, RACK_D + AISLE_W) for b in range(BAYS)]
 
