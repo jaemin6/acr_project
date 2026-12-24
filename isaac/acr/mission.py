@@ -55,7 +55,7 @@ class Mission:
         self.jobs = {n: deque() for n, r in self.robots.items() if r.cfg["tool"] == "fork"}
         self.jobs["p40"] = deque()
         self.zone = dict.fromkeys(range(len(self.aisles)))      # 교환 구역 -> 쓰는 로봇
-        self.waiting = {k: set() for k in self.zone}
+        self.waiting = {k: [] for k in self.zone}               # 교환 구역 -> 기다리는 순서
         self.keeper = {}                # 통로 -> 맡은 RS6
         self.traffic = Traffic()
         self.inside = {}                # P40 -> 들어가 있는 통로
@@ -226,10 +226,21 @@ class Mission:
 
     # --- 교환 구역
     def enter(self, bot, k):
-        self.waiting[k].add(bot.name)
-        while self.zone[k] not in (None, bot.name):
+        while not self.my_turn(bot, k):
             yield
-        self.waiting[k].discard(bot.name)
+        self.take_zone(bot, k)
+
+    def my_turn(self, bot, k):
+        """줄을 서고, 구역이 비었고 맨 앞이면 True. 이미 쓰고 있으면 줄과 상관없이 True"""
+        if self.zone[k] == bot.name:
+            return True
+        if bot.name not in self.waiting[k]:
+            self.waiting[k].append(bot.name)
+        return self.zone[k] is None and self.waiting[k][0] == bot.name
+
+    def take_zone(self, bot, k):
+        if bot.name in self.waiting[k]:
+            self.waiting[k].remove(bot.name)
         self.zone[k] = bot.name
 
     def exit(self, bot, k):
@@ -277,14 +288,11 @@ class Mission:
                 path = [(x, y), goal]
             else:
                 path = [(x, y), (CORRIDOR_X, y), (CORRIDOR_X, goal[1]), goal]
-            if k is not None and self.zone[k] not in (None, bot.name):
-                self.waiting[k].add(bot.name)
-            elif self.traffic.reserve(bot.name, path):
+            if (k is None or self.my_turn(bot, k)) and self.traffic.reserve(bot.name, path):
                 break
             yield
         if k is not None:
-            self.waiting[k].discard(bot.name)
-            self.zone[k] = bot.name
+            self.take_zone(bot, k)
         self.inside[bot.name] = k
         for i in range(1, len(path)):
             for _ in bot.go(*path[i]):
