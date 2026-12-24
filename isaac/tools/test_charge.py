@@ -1,8 +1,9 @@
-"""RS6 가 충전소에 들어가 충전하고 나오는지 확인하는 테스트. 종료 코드: 0 = 통과, 1 = 실패
+"""P40 과 RS6 가 충전소에 들어가 충전하고 나오는지 확인하는 테스트. 종료 코드: 0 = 통과, 1 = 실패
 
 실행:  <Isaac Sim 폴더>/python.sh tools/test_charge.py
   1번 RS6 가 통로 안쪽에서 충전하러 가고, 그사이 2번 RS6 가 그 통로를 이어받아 동쪽 끝에 선다.
-  충전을 마친 1번은 2번 뒤를 지나 비어 있는 2번 통로로 들어간다. 토트와 물류 흐름은 끈다.
+  충전을 마친 1번은 2번 뒤를 지나 비어 있는 2번 통로로 들어간다.
+  P40 두 대는 충전소 2곳에 함께 들어갔다가 대기 자리로 돌아온다. 토트와 물류 흐름은 끈다.
 """
 import os
 import sys
@@ -25,14 +26,17 @@ from acr.scene import build_scene
 from acr.sim import IsaacEnv
 
 A, B = "RS6_01", "RS6_02"
+P40 = ("P40_01", "P40_02")
 LAST_X = 13.96            # 통로 맨 동쪽 토트를 집을 때 RS6 의 위치
 
 
 def main():
     cfg = load_config(ROOT / "configs" / "robots.yaml", ROOT)
-    cfg["robots"] = {n: cfg["robots"][n] for n in (A, B)}
+    cfg["robots"] = {n: cfg["robots"][n] for n in (A, B, *P40)}
     cfg["robots"][A]["start"][0] = 2.0
     cfg["robots"][A]["battery"] = {"start": 29.0}
+    for n in P40:
+        cfg["robots"][n]["battery"] = {"start": 29.0}
     cfg["battery"].update(enabled=True, charge=1.0)     # 시험을 짧게 하려고 빨리 충전
     cfg["totes"]["fill"] = 0.0
     cfg["flow"].update(inbound_max=0, orders_max=0)
@@ -41,6 +45,9 @@ def main():
     env.run_fast()
     ctl = Controller(env, cfg)
     m, a, b = ctl.mission, ctl.robots[A], ctl.robots[B]
+    p40 = [ctl.robots[n] for n in P40]
+    for r in p40:
+        r.run(iter(()))
     b.run(iter(()))                                     # 시킬 때까지 가만히 있는다
     env.play()
     failed = []
@@ -72,6 +79,14 @@ def main():
     check("충전소에서 충전", ok and off < 0.02 and m.battery[A].level >= 49.9,   # 끝난 직후 조금 줄어든다
           f"{err}{sec:.0f}초, 위치 ({x:.2f}, {y:.2f}), 충전 위치에서 {off * 1000:.0f} mm, 잔량 {m.battery[A].level:.0f}%")
     check("통로 내놓기", m.duty.owner[0] is None, f"1번 통로 주인 {m.duty.owner[0]}")
+
+    def round_trip(r):
+        yield from m.p40_charge(r, m.book_charger(r, "p40", URGENT))
+        yield from m.p40_trip(r, m.home[r.name])
+    ok, sec, err = run("P40", 200.0, *[(r, round_trip(r)) for r in p40])
+    check("P40 두 대가 충전하고 돌아오기", ok, f"{err}{sec:.0f}초, " + ", ".join(
+        "{} ({:.2f}, {:.2f}) {:.0f}% 뒤 {:.2f} m {}".format(r.name, *r.pose2d()[:2], m.battery[r.name].level, *r.back)
+        for r in p40))
 
     if not failed:
         def take_over():
