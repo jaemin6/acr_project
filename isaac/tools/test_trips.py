@@ -43,7 +43,7 @@ class Bot:
 def world(starts):
     """starts: [(위치, 통로 번호 또는 None)]"""
     m = Mission.__new__(Mission)
-    m.t, m.aisles = 0.0, AISLES
+    m.t, m.aisles, m.log = 0.0, AISLES, lambda text: None
     m.traffic, m.inside = Traffic(), {}
     m.zone = dict.fromkeys(range(4))
     m.waiting = {k: [] for k in m.zone}

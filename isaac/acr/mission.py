@@ -59,6 +59,8 @@ class Mission:
         self.keeper = {}                # 통로 -> 맡은 RS6
         self.traffic = Traffic()
         self.inside = {}                # P40 -> 들어가 있는 통로
+        self.blocked = {}               # 기다리는 P40 -> 길을 막고 있는 P40 들
+        self.home = {}                  # P40 -> 대기 자리
         self.count = dict(inbound=0, stored=0, orders=0, picked=0, shipped=0, returned=0)
         self.timers = []
         self.t = self.next_inbound = 0.0
@@ -69,7 +71,8 @@ class Mission:
                 self.keeper[k] = n
                 r.run(self.rs6_loop(r, self.tools[n], k))
             else:
-                self.traffic.shrink(n, [r.pose2d()[:2]])
+                self.home[n] = r.pose2d()[:2]
+                self.traffic.shrink(n, [self.home[n]])
                 r.run(self.p40_loop(r, self.tools[n]))
 
     def reset(self):
@@ -249,13 +252,12 @@ class Mission:
 
     # --- P40
     def p40_loop(self, bot, lift):
-        home = bot.pose2d()
         resting = True
         while True:
             job = self.next_p40()
             if job is None:
                 if not resting:      # 할 일이 없으면 대기 자리로
-                    yield from self.p40_trip(bot, home[:2])
+                    yield from self.p40_trip(bot, self.home[bot.name])
                     resting = True
                 yield
                 continue
@@ -281,26 +283,53 @@ class Mission:
 
     def p40_trip(self, bot, goal, k=None):
         """길을 예약하고 goal 까지 간다. k 는 goal 이 있는 통로 (통로 밖이면 None)"""
-        old = self.inside.get(bot.name)
         while True:
-            x, y, _ = bot.pose2d()
-            if k is not None and k == old:       # 같은 통로 안에서는 바로 간다
-                path = [(x, y), goal]
+            if k is None or self.my_turn(bot, k):
+                path = self.book(bot, goal, k)
+                if path:
+                    break
             else:
-                path = [(x, y), (CORRIDOR_X, y), (CORRIDOR_X, goal[1]), goal]
-            if (k is None or self.my_turn(bot, k)) and self.traffic.reserve(bot.name, path):
-                break
+                self.blocked.pop(bot.name, None)     # 길이 아니라 통로 차례를 기다리는 중
+            home = self.home[bot.name]
+            if self.in_the_way(bot) and math.dist(bot.pose2d()[:2], home) > 0.3:
+                path = self.book(bot, home, None)
+                if path:
+                    self.log(f"{bot.name}: 길을 비켜 대기 자리로")
+                    yield from self.p40_drive(bot, path, None)
             yield
         if k is not None:
             self.take_zone(bot, k)
-        self.inside[bot.name] = k
+        yield from self.p40_drive(bot, path, k)
+
+    def book(self, bot, goal, k):
+        """goal 까지 길을 예약하고 돌려준다. 막혀 있으면 누가 막는지 적어 두고 None"""
+        x, y, _ = bot.pose2d()
+        if k is not None and k == self.inside.get(bot.name):     # 같은 통로 안에서는 바로 간다
+            path = [(x, y), goal]
+        else:
+            path = [(x, y), (CORRIDOR_X, y), (CORRIDOR_X, goal[1]), goal]
+        if self.traffic.reserve(bot.name, path):
+            self.blocked.pop(bot.name, None)
+            return path
+        self.blocked[bot.name] = self.traffic.blockers(bot.name, path)
+        return None
+
+    def in_the_way(self, bot):
+        """기다리는 동안 다른 로봇의 길이나 통로를 막고 있는지"""
+        k = self.inside.get(bot.name)
+        return (any(bot.name in names for n, names in self.blocked.items() if n != bot.name)
+                or k is not None and any(n != bot.name for n in self.waiting[k]))
+
+    def p40_drive(self, bot, path, k):
+        """예약한 길을 따라가며 지나온 길을 놓는다"""
+        old, self.inside[bot.name] = self.inside.get(bot.name), k
         for i in range(1, len(path)):
             for _ in bot.go(*path[i]):
                 self.traffic.shrink(bot.name, [bot.pose2d()[:2]] + path[i:])
                 yield
             if i == 1 and old is not None and old != k:
                 self.exit(bot, old)              # 통로에서 완전히 나왔다
-        self.traffic.shrink(bot.name, [goal])
+        self.traffic.shrink(bot.name, [path[-1]])
 
     def p40_visit(self, bot, lift, place, tote, take):
         """토트 밑으로 들어가 들거나 내린 뒤 후진해 나온다. 다음 길을 받을 때까지 그 앞에서 기다린다"""
