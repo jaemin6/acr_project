@@ -42,4 +42,5 @@ class Battery:
 
     def can_work(self, charger_free):
         """새 일을 받아도 되는지. charger_free 는 비어 있는 충전소가 있는지"""
-        raise NotImplementedError       # TODO 4
+        limit = self.cfg["urgent_low"] if charger_free else self.cfg["stop_low"]
+        return self.level >= limit
