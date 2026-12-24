@@ -314,6 +314,11 @@ class Mission:
             self.settle(job.tote, job.dst)
             job.then()
 
+    def p40_charge(self, bot, c):
+        """잡아 둔 충전소 c 로 가서 충전하고, 충전소 앞까지 나온다"""
+        raise NotImplementedError
+        yield
+
     def next_p40(self):
         """맨 앞부터 보되, PPS 로 갈 일은 빈 PPS 가 있을 때만 시작한다"""
         for job in self.p40_jobs:
