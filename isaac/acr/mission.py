@@ -15,6 +15,7 @@ from .fork import Fork
 from .lifter import RAISE, Lifter
 from .station import find_stations
 from .totes import TOTES, add_tote, read_slots
+from .traffic import Traffic
 
 CORRIDOR_X = -1.6      # P40 이 남북으로 다니는 길
 DOCK_ENTRY = 1.3       # 도크 앞에서 방향을 맞추는 거리
@@ -56,6 +57,8 @@ class Mission:
         self.zone = dict.fromkeys(range(len(self.aisles)))      # 교환 구역 -> 쓰는 로봇
         self.waiting = {k: set() for k in self.zone}
         self.keeper = {}                # 통로 -> 맡은 RS6
+        self.traffic = Traffic()
+        self.inside = {}                # P40 -> 들어가 있는 통로
         self.count = dict(inbound=0, stored=0, orders=0, picked=0, shipped=0, returned=0)
         self.timers = []
         self.t = self.next_inbound = 0.0
@@ -66,6 +69,7 @@ class Mission:
                 self.keeper[k] = n
                 r.run(self.rs6_loop(r, self.tools[n], k))
             else:
+                self.traffic.shrink(n, [r.pose2d()[:2]])
                 r.run(self.p40_loop(r, self.tools[n]))
 
     def reset(self):
@@ -240,9 +244,7 @@ class Mission:
             job = self.next_p40()
             if job is None:
                 if not resting:      # 할 일이 없으면 대기 자리로
-                    yield from bot.go(CORRIDOR_X, bot.pose2d()[1])
-                    yield from bot.go(CORRIDOR_X, home[1])
-                    yield from bot.go(home[0], home[1])
+                    yield from self.p40_trip(bot, home[:2])
                     resting = True
                 yield
                 continue
@@ -266,21 +268,42 @@ class Mission:
             return job
         return None
 
+    def p40_trip(self, bot, goal, k=None):
+        """길을 예약하고 goal 까지 간다. k 는 goal 이 있는 통로 (통로 밖이면 None)"""
+        old = self.inside.get(bot.name)
+        while True:
+            x, y, _ = bot.pose2d()
+            if k is not None and k == old:       # 같은 통로 안에서는 바로 간다
+                path = [(x, y), goal]
+            else:
+                path = [(x, y), (CORRIDOR_X, y), (CORRIDOR_X, goal[1]), goal]
+            if k is not None and self.zone[k] not in (None, bot.name):
+                self.waiting[k].add(bot.name)
+            elif self.traffic.reserve(bot.name, path):
+                break
+            yield
+        if k is not None:
+            self.waiting[k].discard(bot.name)
+            self.zone[k] = bot.name
+        self.inside[bot.name] = k
+        for i in range(1, len(path)):
+            for _ in bot.go(*path[i]):
+                self.traffic.shrink(bot.name, [bot.pose2d()[:2]] + path[i:])
+                yield
+            if i == 1 and old is not None and old != k:
+                self.exit(bot, old)              # 통로에서 완전히 나왔다
+        self.traffic.shrink(bot.name, [goal])
+
     def p40_visit(self, bot, lift, place, tote, take):
-        """토트 밑으로 들어가 들거나 내린 뒤 후진해 나온다"""
-        slot = hasattr(place, "id")
-        if slot:
+        """토트 밑으로 들어가 들거나 내린 뒤 후진해 나온다. 다음 길을 받을 때까지 그 앞에서 기다린다"""
+        if hasattr(place, "id"):
             (x, y, z), k = place.pos, self.aisle_of(place)
-            lane, out = self.aisles[k], (x, self.aisles[k])
-            yaw = math.copysign(math.pi / 2, y - lane)
+            out = (x, self.aisles[k])
+            yaw = math.copysign(math.pi / 2, y - out[1])
         else:
-            (x, y, z), lane = place.dock, place.dock[1]
-            out, yaw = (x + DOCK_ENTRY, lane), math.pi
-        yield from bot.go(CORRIDOR_X, bot.pose2d()[1])
-        yield from bot.go(CORRIDOR_X, lane)
-        if slot:
-            yield from self.enter(bot, k)
-        yield from bot.go(*out)
+            (x, y, z), k = place.dock, None
+            out, yaw = (x + DOCK_ENTRY, y), math.pi
+        yield from self.p40_trip(bot, out, k)
         yield from bot.face(yaw)
         yield from bot.line(x, y, yaw, 0.4, safe=False)
         if take:
@@ -289,9 +312,6 @@ class Mission:
         else:
             yield from lift.raise_to(0.0)
         yield from bot.line(*out, yaw, 0.4, safe=False)
-        if slot:
-            yield from bot.go(CORRIDOR_X, lane)
-            self.exit(bot, k)
 
     # --- RS6
     def rs6_loop(self, bot, fork, k):
