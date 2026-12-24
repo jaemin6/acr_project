@@ -18,16 +18,14 @@ class Duty:
         return next((k for k, n in self.owner.items() if n == name), None)
 
     def take(self, name, k):
-        """통로 k 를 맡는다. 맡고 있던 통로는 내놓는다"""
+        """통로 k 를 맡는다. 있던 통로는 완전히 나온 뒤 leave 로 내놓는다"""
         if self.owner[k] not in (None, name):
             raise ValueError(f"통로 {k + 1} 은 {self.owner[k]} 이 맡고 있습니다")
-        self.leave(name)
         self.owner[k] = name
 
-    def leave(self, name):
-        """맡은 통로를 내놓는다"""
-        k = self.aisle(name)
-        if k is not None:
+    def leave(self, name, k):
+        """통로 k 를 내놓는다"""
+        if self.owner[k] == name:
             self.owner[k] = None
 
     def pick(self, name, y):

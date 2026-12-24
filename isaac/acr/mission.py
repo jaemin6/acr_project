@@ -389,7 +389,7 @@ class Mission:
                     self.log(f"{bot.name}: {k + 1}번 통로에서 {to + 1}번 통로로")
                     self.duty.take(bot.name, to)
                     yield from self.rs6_clear(bot, fork, k, yaw)
-                    yield from self.rs6_move(bot, fork, to, yaw)
+                    yield from self.rs6_move(bot, fork, to, yaw, k)
                     k = to
                     continue
                 yield from self.rs6_clear(bot, fork, k, yaw)
@@ -429,8 +429,8 @@ class Mission:
             yield from bot.line(RS6_CLEAR_X + 0.1, self.aisles[k], yaw)
             self.exit(bot, k)
 
-    def rs6_move(self, bot, fork, k, yaw):
-        """통로 k 로 옮겨 간다: 동쪽 길로 나와서 옆으로 간 뒤 다시 통로로 들어간다"""
+    def rs6_move(self, bot, fork, k, yaw, old=None):
+        """통로 k 로 옮겨 간다: 동쪽 길로 나와서 옆으로 간 뒤 다시 통로로 들어간다. old 는 지금 있는 통로"""
         if fork.cmd["lift"] > TRAVEL_LIFT:
             yield from fork.move(lift=TRAVEL_LIFT)
         x, y0, _ = bot.pose2d()
@@ -448,4 +448,6 @@ class Mission:
             for _ in leg:
                 self.road.shrink(bot.name, [bot.pose2d()[:2]] + path[i:])
                 yield
+            if i == 1 and old is not None:
+                self.duty.leave(bot.name, old)           # 완전히 나온 뒤에 내놓는다
         self.road.leave(bot.name)

@@ -147,8 +147,9 @@ def shift(seed, trips):
             free = [k for k, n in m.duty.owner.items() if n is None]
             if free:
                 k = rng.choice(free)
+                old = m.duty.aisle(b.name)
                 m.duty.take(b.name, k)
-                yield from m.rs6_move(b, fork, k, 0.0)
+                yield from m.rs6_move(b, fork, k, 0.0, old)
     return run(m, bots, [work(b) for b in bots], trips * 400, near=2.06)
 
 
