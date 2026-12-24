@@ -285,6 +285,12 @@ class Mission:
             self.log(f"{bot.name}: {reason} {c.name} 로 ({self.battery[bot.name].level:.0f}%)")
         return c
 
+    def can_work(self, bot, kind):
+        """새 일을 받아도 되는지. 충전소가 모두 찼으면 조금 더 일한다"""
+        battery = self.battery.get(bot.name)
+        free = find_free(self.chargers, kind, URGENT, 0, bot.pose2d()[:2]) is not None
+        return battery is None or battery.can_work(free)
+
     def fill(self, bot, c):
         """충전소에 선 채로 충전이 끝날 때까지 기다린다"""
         battery, t0 = self.battery[bot.name], self.t
@@ -296,17 +302,20 @@ class Mission:
 
     # --- P40
     def p40_loop(self, bot, lift):
-        resting = True
+        battery = self.battery.get(bot.name)
         while True:
-            job = self.next_p40()
+            job = self.next_p40() if self.can_work(bot, "p40") else None
             if job is None:
-                if not resting:      # 할 일이 없으면 대기 자리로
+                reason = battery and battery.need(idle=True)
+                charger = reason and self.book_charger(bot, "p40", reason)
+                if charger:
+                    yield from self.p40_charge(bot, charger)
+                    continue
+                if math.dist(bot.pose2d()[:2], self.home[bot.name]) > 0.3:      # 할 일이 없으면 대기 자리로
                     yield from self.p40_trip(bot, self.home[bot.name])
-                    resting = True
                 self.state[bot.name] = "일 없음"
                 yield
                 continue
-            resting = False
             self.log(f"{bot.name}: {self.label(job.tote)} {self.label(job.src)} -> {self.label(job.dst)}")
             yield from self.p40_visit(bot, lift, job.src, job.tote, True)
             self.leave(job.tote, job.src)
@@ -444,7 +453,7 @@ class Mission:
                     self.duty.take(bot.name, k)
                     yield from self.rs6_move(bot, fork, k, yaw)
                     continue
-                if not battery.can_work(find_free(self.chargers, "rs6", URGENT, 0, bot.pose2d()[:2]) is not None):           # 충전소가 날 때까지 일을 받지 않는다
+                if not self.can_work(bot, "rs6"):           # 충전소가 날 때까지 일을 받지 않는다
                     yield from self.rs6_clear(bot, fork, k, yaw)
                     self.state[bot.name] = "일 없음"
                     yield
