@@ -133,6 +133,7 @@ def shift(seed, trips):
     """RS6 3대가 통로 4개를 옮겨 다닌다. 모두 끝나면 True, 막히면 None"""
     rng = random.Random(seed)
     m, _ = world([])
+    m.chargers = []
     m.road, m.duty = Traffic(RS6_GAP, RS6_AHEAD), Duty(AISLES)
     bots = [Rs6(f"RS6_{k + 1}", (7.0, AISLES[k])) for k in range(3)]
     fork = MagicMock(cmd={"lift": 0.0})

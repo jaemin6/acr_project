@@ -12,6 +12,7 @@ from collections import deque
 from dataclasses import dataclass
 
 from .battery import Battery
+from .charger import find_chargers
 from .duty import Duty
 from .fork import Fork
 from .lifter import RAISE, Lifter
@@ -23,7 +24,8 @@ LANES = (-2.15, -1.3)  # P40 이 남북으로 다니는 두 길: 작업 구역 �
 DOCK_ENTRY = 1.3       # 도크 앞에서 방향을 맞추는 거리
 SWAP_BAYS = 2          # 교환 구역의 칸 수
 RS6_CLEAR_X = 4.2      # RS6 가 이보다 동쪽이면 교환 구역을 완전히 비운 것
-EAST_X = 16.2          # RS6 가 옆 통로로 넘어가는 길. 랙 동쪽 끝과 충전소 사이
+# RS6 가 옆 통로로 넘어가는 길. 통로 동쪽 끝에 선 RS6 와 충전 중인 RS6 양쪽에서 라이다 정지 거리(0.6)보다 멀다
+EAST_X = 16.4
 RS6_GAP, RS6_AHEAD = 2.1, 0.65     # 길 예약 간격: 두 대가 제자리에서 돌아도 닿지 않게 (회전 반경 1.03), 라이다 정지 거리 0.6
 AISLE_X = 7.0          # RS6 가 통로에 들어가 멈추는 위치
 TRAVEL_LIFT = 0.8      # RS6 가 멀리 움직일 때 포크 높이 상한 (m)
@@ -43,6 +45,7 @@ class Mission:
         self.slots = read_slots(env.stage, cfg["totes"])
         self.aisles = list(env.stage.GetPrimAtPath("/World/Zone").GetAttribute("acr:aisles").Get())
         self.stations = find_stations(env)
+        self.chargers = find_chargers(env)
         self.robots = robots
         self.tools = {n: (Fork if r.cfg["tool"] == "fork" else Lifter)(env, r.root) for n, r in robots.items()}
         self.initial = {str(p.GetPath()): p.GetAttribute("acr:slot").Get()
@@ -71,6 +74,8 @@ class Mission:
         self.spent = {}                 # 로봇 -> {하는 일: 쓴 시간(초)}
         self.battery = {}               # 로봇 -> 배터리. 충전 기능을 끄면 비어 있다
         self.count = dict(inbound=0, stored=0, orders=0, picked=0, shipped=0, returned=0)
+        for c in self.chargers:
+            c.user = None
         self.timers = []
         self.t = self.next_inbound = 0.0
         for n, r in self.robots.items():
@@ -440,11 +445,17 @@ class Mission:
 
     def rs6_move(self, bot, fork, k, yaw, old=None):
         """통로 k 로 옮겨 간다: 동쪽 길로 나와서 옆으로 간 뒤 다시 통로로 들어간다. old 는 지금 있는 통로"""
+        y = self.aisles[k]
+        charger = next((c for c in self.chargers if c.user == bot.name), None)
+        yield from self.rs6_road(bot, fork, y, AISLE_X, yaw, old, charger)
+        self.road.leave(bot.name)
+
+    def rs6_road(self, bot, fork, y, x_end, yaw, old, charger=None):
+        """동쪽 길로 나와 y 줄로 옮긴 뒤 x_end 까지 간다. 길을 예약하고, 나온 통로나 충전소는 내놓는다"""
         if fork.cmd["lift"] > TRAVEL_LIFT:
             yield from fork.move(lift=TRAVEL_LIFT)
         x, y0, _ = bot.pose2d()
-        y = self.aisles[k]
-        path = [(x, y0), (EAST_X, y0), (EAST_X, y), (AISLE_X, y)]
+        path = [(x, y0), (EAST_X, y0), (EAST_X, y), (x_end, y)]
         self.road.shrink(bot.name, path[:1])
         while not self.road.reserve(bot.name, path):
             yield
@@ -453,15 +464,27 @@ class Mission:
             yield from bot.go(EAST_X, y)
             yield from bot.face(yaw)
         # 통로에서는 방향을 유지한 채 앞뒤로만 움직인다
-        for i, leg in enumerate((bot.line(EAST_X, y0, yaw), aside(), bot.line(AISLE_X, y, yaw)), 1):
+        for i, leg in enumerate((bot.line(EAST_X, y0, yaw), aside(), bot.line(x_end, y, yaw)), 1):
             for _ in leg:
                 self.road.shrink(bot.name, [bot.pose2d()[:2]] + path[i:])
                 yield
-            if i == 1 and old is not None:
-                self.duty.leave(bot.name, old)           # 완전히 나온 뒤에 내놓는다
-        self.road.leave(bot.name)
+            if i == 1:                                   # 완전히 나온 뒤에 내놓는다
+                if old is not None:
+                    self.duty.leave(bot.name, old)
+                if charger:
+                    charger.user = None
 
     def rs6_charge(self, bot, fork, yaw, kind, old=None):
         """충전소로 가서 kind 충전을 한다. old 는 지금 있는 통로. 나올 때는 rs6_move 를 쓴다"""
-        raise NotImplementedError
-        yield
+        y = bot.pose2d()[1]
+        c = min((c for c in self.chargers if c.kind == "rs6" and c.user is None), key=lambda c: abs(c.dock[1] - y))
+        c.user = bot.name
+        self.log(f"{bot.name}: {kind} {c.name} 로 ({self.battery[bot.name].level:.0f}%)")
+        yield from self.rs6_road(bot, fork, c.dock[1], c.front[0], yaw, old)
+        yield from bot.line(*c.dock, yaw, 0.3, safe=False)
+        self.road.leave(bot.name)
+        self.state[bot.name], t0 = "충전", self.t
+        while not self.battery[bot.name].done(kind, self.t - t0):
+            yield
+        self.state[bot.name] = "이동"
+        self.log(f"{bot.name}: 충전 끝 ({self.battery[bot.name].level:.0f}%, {self.t - t0:.0f}초)")
