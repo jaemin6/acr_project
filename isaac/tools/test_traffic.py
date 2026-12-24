@@ -69,6 +69,12 @@ def main():
         x, y, yaw = r.pose2d()
         print(f"[테스트] {n}: ({x:.2f}, {y:.2f}, {math.degrees(yaw):.0f}도), 가장 오래 멈춘 시간 {longest[n]:.0f}초, "
               f"앞 {r.front[0]:.2f} m {r.front[1]}")
+    total = {}
+    for spent in m.spent.values():
+        for k, v in spent.items():
+            total[k] = total.get(k, 0.0) + v
+    print("[테스트] P40 이 쓴 시간:", ", ".join(f"{k} {100 * v / sum(total.values()):.0f}%"
+                                         for k, v in sorted(total.items(), key=lambda i: -i[1])))
     print(f"[테스트] P40 중심 사이 최소 거리: {nearest[0]:.2f} m ({nearest[1]})")
     ok = not stuck and not errors
     print(f"[테스트] 교통: {'; '.join(errors) or (f'막힘 {stuck}' if stuck else '막힘 없음')} | {'통과' if ok else '실패'}")

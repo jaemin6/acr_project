@@ -61,6 +61,8 @@ class Mission:
         self.inside = {}                # P40 -> 들어가 있는 통로
         self.blocked = {}               # 기다리는 P40 -> 길을 막고 있는 P40 들
         self.home = {}                  # P40 -> 대기 자리
+        self.state = {}                 # P40 -> 지금 하는 일
+        self.spent = {}                 # P40 -> {하는 일: 쓴 시간(초)}
         self.count = dict(inbound=0, stored=0, orders=0, picked=0, shipped=0, returned=0)
         self.timers = []
         self.t = self.next_inbound = 0.0
@@ -72,6 +74,7 @@ class Mission:
                 r.run(self.rs6_loop(r, self.tools[n], k))
             else:
                 self.home[n] = r.pose2d()[:2]
+                self.state[n], self.spent[n] = "일 없음", {}
                 self.traffic.shrink(n, [self.home[n]])
                 r.run(self.p40_loop(r, self.tools[n]))
 
@@ -100,6 +103,8 @@ class Mission:
     # --- 매 프레임
     def step(self, dt):
         self.t += dt
+        for n, s in self.state.items():
+            self.spent[n][s] = self.spent[n].get(s, 0.0) + dt
         for n, tool in self.tools.items():
             if self.robots[n].error:
                 tool.hold()
@@ -155,9 +160,9 @@ class Mission:
                     self.arrive(s)
                 elif s.tote and not s.moving and s.tote not in self.busy:
                     self.take_in(s.tote, s, lambda: self.add("stored"))
-        # 주문: 한 번에 PPS 수만큼만 꺼낸다
+        # 주문: PPS 로 오는 중인 토트가 PPS 수보다 적으면 다음 것을 꺼낸다
         pps = [s for s in self.stations if s.kind == "pps"]
-        active = self.count["orders"] - self.count["shipped"] - self.count["returned"]
+        active = self.count["orders"] - self.count["picked"]
         if self.count["orders"] < f["orders_max"] and active < len(pps) and self.t >= f["orders_after"]:
             self.order()
 
@@ -264,6 +269,7 @@ class Mission:
                 if not resting:      # 할 일이 없으면 대기 자리로
                     yield from self.p40_trip(bot, self.home[bot.name])
                     resting = True
+                self.state[bot.name] = "일 없음"
                 yield
                 continue
             resting = False
@@ -293,8 +299,10 @@ class Mission:
                 path = self.book(bot, goal, k)
                 if path:
                     break
+                self.state[bot.name] = "길 기다림"
             else:
                 self.blocked.pop(bot.name, None)     # 길이 아니라 통로 차례를 기다리는 중
+                self.state[bot.name] = "통로 기다림"
             home = self.home[bot.name]
             if self.in_the_way(bot) and math.dist(bot.pose2d()[:2], home) > 0.3:
                 path = self.book(bot, home, None)
@@ -333,6 +341,7 @@ class Mission:
     def p40_drive(self, bot, path, k):
         """예약한 길을 따라가며 지나온 길을 놓는다"""
         old, self.inside[bot.name] = self.inside.get(bot.name), k
+        self.state[bot.name] = "이동"
         for i in range(1, len(path)):
             for _ in bot.go(*path[i]):
                 self.traffic.shrink(bot.name, [bot.pose2d()[:2]] + path[i:])
@@ -351,6 +360,7 @@ class Mission:
             (x, y, z), k = place.dock, None
             out, yaw = (x + DOCK_ENTRY, y), math.pi
         yield from self.p40_trip(bot, out, k)
+        self.state[bot.name] = "싣고 내리기"
         yield from bot.face(yaw)
         yield from bot.line(x, y, yaw, 0.4, safe=False)
         if take:
