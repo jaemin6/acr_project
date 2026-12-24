@@ -316,8 +316,20 @@ class Mission:
 
     def p40_charge(self, bot, c):
         """잡아 둔 충전소 c 로 가서 충전하고, 충전소 앞까지 나온다"""
-        raise NotImplementedError
-        yield
+        south = -math.pi / 2
+        yield from self.p40_trip(bot, c.front)
+        yield from bot.face(south)
+        yield from bot.line(*c.dock, south, 0.3, safe=False)
+        self.traffic.shrink(bot.name, [c.dock])
+        yield from self.fill(bot, c)
+        # 충전하는 동안 앞길을 비워 두었으므로 나올 때 다시 예약한다
+        while not self.traffic.reserve(bot.name, [c.dock, c.front]):
+            self.state[bot.name] = "길 기다림"
+            yield
+        self.state[bot.name] = "이동"
+        yield from bot.line(*c.front, south, 0.3)
+        self.traffic.shrink(bot.name, [c.front])
+        c.user = None
 
     def next_p40(self):
         """맨 앞부터 보되, PPS 로 갈 일은 빈 PPS 가 있을 때만 시작한다"""
