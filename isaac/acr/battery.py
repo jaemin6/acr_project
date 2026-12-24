@@ -16,7 +16,13 @@ class Battery:
 
     def step(self, dt, state):
         """dt 초 동안의 변화를 잔량에 반영한다. state: "충전", "일 없음", 그 밖은 모두 일하는 중"""
-        raise NotImplementedError       # TODO 1
+        if state == "충전":
+            rate = self.cfg["charge"]
+        elif state == "일 없음":
+            rate = -self.cfg["drain_idle"]
+        else:
+            rate = -self.cfg["drain_move"]
+        self.level = max(0.0, min(100.0, self.level + rate * dt))
 
     def need(self, idle):
         """지금 해야 할 충전. idle 은 할 일이 없는지. IDLE, URGENT, 필요 없으면 None"""
