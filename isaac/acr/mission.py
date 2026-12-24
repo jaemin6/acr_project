@@ -281,8 +281,8 @@ class Mission:
             job.then()
 
     def next_p40(self):
-        """주문과 복귀를 입고보다 먼저, 같은 종류는 온 순서대로. PPS 로 갈 일은 빈 PPS 가 있을 때만 시작한다"""
-        for job in sorted(self.jobs["p40"], key=lambda j: getattr(j.src, "kind", "") == "inbound"):
+        """맨 앞부터 보되, PPS 로 갈 일은 빈 PPS 가 있을 때만 시작한다"""
+        for job in self.jobs["p40"]:
             if job.dst == "pps":
                 free = next((s for s in self.stations if s.kind == "pps" and s.free), None)
                 if free is None:
