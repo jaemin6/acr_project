@@ -1,7 +1,9 @@
-"""P40 배터리: 잔량을 계산하고, 충전하러 갈 때와 충전을 끝낼 때를 정한다.
+"""P40 과 RS6 의 배터리: 잔량을 계산하고, 충전하러 갈 때와 충전을 끝낼 때를 정한다.
 
 유휴 충전: 60% 보다 적고 할 일이 없으면 5분만 충전한다
 긴급 충전: 30% 보다 적으면 할 일이 있어도 먼저 충전한다. 최소 50% 까지 채운다
+  - 토트를 들기 전이면 일을 돌려주고, 들고 있으면 그 토트만 내려놓고 간다
+  - 충전소가 모두 찼으면 25% 까지는 일하고, 그보다 적으면 자리가 날 때까지 대기 자리에서 기다린다
 기준 값은 robots.yaml 의 battery 에서 바꾼다.
 """
 IDLE, URGENT = "유휴 충전", "긴급 충전"
@@ -23,3 +25,7 @@ class Battery:
     def done(self, kind, seconds):
         """kind 충전을 seconds 초 동안 했을 때, 이제 끝내도 되는지"""
         raise NotImplementedError       # TODO 3
+
+    def can_work(self, charger_free):
+        """새 일을 받아도 되는지. charger_free 는 비어 있는 충전소가 있는지"""
+        raise NotImplementedError       # TODO 4
