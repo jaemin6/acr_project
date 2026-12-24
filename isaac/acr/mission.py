@@ -22,6 +22,8 @@ LANES = (-2.15, -1.3)  # P40 이 남북으로 다니는 두 길: 작업 구역 �
 DOCK_ENTRY = 1.3       # 도크 앞에서 방향을 맞추는 거리
 SWAP_BAYS = 2          # 교환 구역의 칸 수
 RS6_CLEAR_X = 4.2      # RS6 가 이보다 동쪽이면 교환 구역을 완전히 비운 것
+EAST_X = 16.2          # RS6 가 옆 통로로 넘어가는 길. 랙 동쪽 끝과 충전소 사이
+AISLE_X = 7.0          # RS6 가 통로에 들어가 멈추는 위치
 TRAVEL_LIFT = 0.8      # RS6 가 멀리 움직일 때 포크 높이 상한 (m)
 
 
@@ -419,5 +421,10 @@ class Mission:
 
     def rs6_move(self, bot, fork, k, yaw):
         """통로 k 로 옮겨 간다: 동쪽 길로 나와서 옆으로 간 뒤 다시 통로로 들어간다"""
-        raise NotImplementedError
-        yield
+        if fork.cmd["lift"] > TRAVEL_LIFT:
+            yield from fork.move(lift=TRAVEL_LIFT)
+        y = self.aisles[k]
+        yield from bot.line(EAST_X, bot.pose2d()[1], yaw)
+        yield from bot.go(EAST_X, y)
+        yield from bot.face(yaw)
+        yield from bot.line(AISLE_X, y, yaw)             # 방향을 유지한 채 통로로 들어간다
