@@ -141,6 +141,7 @@ def shift(seed, trips):
 
     def work(b):
         for _ in range(trips):
+            yield from b.go(rng.uniform(0.2, 14.0), b.pos[1])     # 통로 안 아무 데서나 일한다
             for _ in range(rng.randint(0, 300)):
                 yield
             free = [k for k, n in m.duty.owner.items() if n is None]
