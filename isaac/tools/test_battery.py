@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from acr.battery import IDLE, URGENT, Battery
 
 CFG = dict(start=50.0, drain_move=0.05, drain_idle=0.01, charge=0.10,
-           idle_low=60.0, idle_time=300.0, urgent_low=30.0, urgent_full=50.0)
+           idle_low=60.0, idle_time=300.0, urgent_low=30.0, urgent_full=50.0, stop_low=25.0)
 failed, total = [], 0
 
 
@@ -32,6 +32,12 @@ def done(level, kind, seconds):
     b = Battery(CFG)
     b.level = level
     return b.done(kind, seconds)
+
+
+def can_work(level, charger_free):
+    b = Battery(CFG)
+    b.level = level
+    return b.can_work(charger_free)
 
 
 def check(label, run, want):
@@ -67,5 +73,11 @@ check("유휴: 300초", lambda: done(80.0, IDLE, 300.0), True)
 check("유휴: 5분 전이라도 가득 차면 끝", lambda: done(100.0, IDLE, 10.0), True)
 check("긴급: 49%", lambda: done(49.0, URGENT, 1000.0), False)
 check("긴급: 50%", lambda: done(50.0, URGENT, 10.0), True)
+# TODO 4: 새 일을 받아도 되는지
+check("30%, 충전소 있음: 일한다", lambda: can_work(30.0, True), True)
+check("29%, 충전소 있음: 충전하러 간다", lambda: can_work(29.0, True), False)
+check("29%, 충전소 없음: 조금 더 일한다", lambda: can_work(29.0, False), True)
+check("25%, 충전소 없음: 조금 더 일한다", lambda: can_work(25.0, False), True)
+check("24%, 충전소 없음: 대기한다", lambda: can_work(24.0, False), False)
 print(f"[테스트] {total - len(failed)}/{total} 통과")
 sys.exit(1 if failed else 0)
