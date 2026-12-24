@@ -416,3 +416,8 @@ class Mission:
         if self.zone[k] == bot.name:
             yield from bot.line(RS6_CLEAR_X + 0.1, self.aisles[k], yaw)
             self.exit(bot, k)
+
+    def rs6_move(self, bot, fork, k, yaw):
+        """통로 k 로 옮겨 간다: 동쪽 길로 나와서 옆으로 간 뒤 다시 통로로 들어간다"""
+        raise NotImplementedError
+        yield
