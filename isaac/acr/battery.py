@@ -26,7 +26,11 @@ class Battery:
 
     def need(self, idle):
         """지금 해야 할 충전. idle 은 할 일이 없는지. IDLE, URGENT, 필요 없으면 None"""
-        raise NotImplementedError       # TODO 2
+        if self.level < self.cfg["urgent_low"]:      # 둘 다 해당되면 긴급이 먼저
+            return URGENT
+        if idle and self.level < self.cfg["idle_low"]:
+            return IDLE
+        return None
 
     def done(self, kind, seconds):
         """kind 충전을 seconds 초 동안 했을 때, 이제 끝내도 되는지"""
