@@ -11,6 +11,7 @@ import random
 from collections import deque
 from dataclasses import dataclass
 
+from .duty import Duty
 from .fork import Fork
 from .lifter import RAISE, Lifter
 from .station import find_stations
@@ -52,11 +53,11 @@ class Mission:
         for tote, slot in self.initial.items():
             self.where[slot] = tote
         self.busy = set()               # 작업 중인 토트
-        self.jobs = {n: deque() for n, r in self.robots.items() if r.cfg["tool"] == "fork"}
-        self.jobs["p40"] = deque()
+        self.p40_jobs = deque()
+        self.duty = Duty(self.aisles)   # RS6 가 맡은 통로와 통로마다 쌓인 일
         self.zone = dict.fromkeys(range(len(self.aisles)))      # 교환 구역 -> 쓰는 로봇
         self.waiting = {k: [] for k in self.zone}               # 교환 구역 -> 기다리는 순서
-        self.keeper = {}                # 통로 -> 맡은 RS6
+        self.served = set()             # RS6 가 일하는 통로
         self.traffic = Traffic()
         self.inside = {}                # P40 -> 들어가 있는 통로
         self.blocked = {}               # 기다리는 P40 -> 길을 막고 있는 P40 들
@@ -68,9 +69,10 @@ class Mission:
         self.t = self.next_inbound = 0.0
         for n, r in self.robots.items():
             y = self.env.pose(r.base).ExtractTranslation()[1]
-            if n in self.jobs:
+            if r.cfg["tool"] == "fork":
                 k = min(self.zone, key=lambda i: abs(self.aisles[i] - y))
-                self.keeper[k] = n
+                self.duty.take(n, k)
+                self.served.add(k)
                 r.run(self.rs6_loop(r, self.tools[n], k))
             else:
                 self.home[n] = r.pose2d()[:2]
@@ -138,7 +140,7 @@ class Mission:
 
     def take_in(self, tote, station, then):
         """작업 구역의 토트를 랙 위 단까지 넣는 일을 만든다. 한가한 통로부터 보고, 자리가 없으면 False"""
-        for k in sorted(self.keeper, key=self.load):
+        for k in sorted(self.served, key=self.load):
             low = self.free_slot(k)
             high = low and self.free_slot(k, near=low)
             if high:
@@ -146,8 +148,7 @@ class Mission:
         else:
             return False
         self.where[low.id] = self.where[high.id] = "예약"
-        rs6 = self.keeper[self.aisle_of(low)]
-        self.jobs["p40"].append(Job(tote, station, low, lambda: self.jobs[rs6].append(Job(tote, low, high, then))))
+        self.p40_jobs.append(Job(tote, station, low, lambda: self.duty.jobs[k].append(Job(tote, low, high, then))))
         self.busy.add(tote)
         return True
 
@@ -181,7 +182,7 @@ class Mission:
     def order(self):
         ready = [(self.slots[i], t) for i, t in self.where.items()
                  if t != "예약" and t not in self.busy and self.slots[i].level > 1
-                 and self.aisle_of(self.slots[i]) in self.keeper]
+                 and self.aisle_of(self.slots[i]) in self.served]
         if not ready:
             return
         slot, tote = self.rng.choice(ready)
@@ -194,8 +195,8 @@ class Mission:
         self.busy.add(tote)
         self.add("orders")
         self.log(f"주문 {self.count['orders']}: {self.label(tote)} ({slot.id})")
-        self.jobs[self.keeper[self.aisle_of(slot)]].append(
-            Job(tote, slot, low, lambda: self.jobs["p40"].append(Job(tote, low, "pps", lambda: self.work(tote)))))
+        self.duty.jobs[self.aisle_of(slot)].append(
+            Job(tote, slot, low, lambda: self.p40_jobs.append(Job(tote, low, "pps", lambda: self.work(tote)))))
 
     def work(self, tote):
         """PPS 작업이 끝나면 토트를 내보내거나 랙으로 돌려보낸다"""
@@ -282,13 +283,13 @@ class Mission:
 
     def next_p40(self):
         """맨 앞부터 보되, PPS 로 갈 일은 빈 PPS 가 있을 때만 시작한다"""
-        for job in self.jobs["p40"]:
+        for job in self.p40_jobs:
             if job.dst == "pps":
                 free = next((s for s in self.stations if s.kind == "pps" and s.free), None)
                 if free is None:
                     continue
                 free.reserved, job.dst = True, free
-            self.jobs["p40"].remove(job)
+            self.p40_jobs.remove(job)
             return job
         return None
 
@@ -376,7 +377,7 @@ class Mission:
         yaw = 0.0 if math.cos(home[2]) > 0 else math.pi     # 통로에서는 돌 수 없어 방향을 유지한다
         axis = self.env.pose(bot.root + "/fork_rotate") * self.env.pose(bot.base).GetInverse()
         self.fork_x = axis.ExtractTranslation()[0]
-        queue = self.jobs[bot.name]
+        queue = self.duty.jobs[k]
         while True:
             if not queue:
                 yield from self.rs6_clear(bot, fork, k, yaw)
