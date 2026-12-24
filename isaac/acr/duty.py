@@ -15,16 +15,26 @@ class Duty:
 
     def aisle(self, name):
         """name 이 맡은 통로. 없으면 None"""
-        raise NotImplementedError
+        return next((k for k, n in self.owner.items() if n == name), None)
 
     def take(self, name, k):
         """통로 k 를 맡는다. 맡고 있던 통로는 내놓는다"""
-        raise NotImplementedError
+        if self.owner[k] not in (None, name):
+            raise ValueError(f"통로 {k + 1} 은 {self.owner[k]} 이 맡고 있습니다")
+        self.leave(name)
+        self.owner[k] = name
 
     def leave(self, name):
         """맡은 통로를 내놓는다"""
-        raise NotImplementedError
+        k = self.aisle(name)
+        if k is not None:
+            self.owner[k] = None
 
     def pick(self, name, y):
         """옮겨 갈 통로를 고른다. 옮길 필요가 없으면 None. y 는 로봇의 위치"""
-        raise NotImplementedError
+        mine = self.aisle(name)
+        if mine is not None and self.jobs[mine]:
+            return None
+        # 맡은 통로가 있으면 일이 쌓인 빈 통로로만, 없으면(충전을 마친 뒤) 일이 없는 빈 통로로도 간다
+        free = [k for k, n in self.owner.items() if n is None and (self.jobs[k] or mine is None)]
+        return min(free, default=None, key=lambda k: (-len(self.jobs[k]), abs(self.ys[k] - y)))
