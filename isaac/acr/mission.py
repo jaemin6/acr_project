@@ -317,11 +317,20 @@ class Mission:
                 yield
                 continue
             self.log(f"{bot.name}: {self.label(job.tote)} {self.label(job.src)} -> {self.label(job.dst)}")
-            yield from self.p40_visit(bot, lift, job.src, job.tote, True)
+            if not (yield from self.p40_visit(bot, lift, job.src, job.tote, True)):
+                self.give_back(bot, job)
+                continue
             self.leave(job.tote, job.src)
             yield from self.p40_visit(bot, lift, job.dst, job.tote, False)
             self.settle(job.tote, job.dst)
             job.then()
+
+    def give_back(self, bot, job):
+        """토트를 들기 전에 충전하러 가야 하면 일을 대기열 맨 앞에 돌려준다"""
+        self.log(f"{bot.name}: {self.label(job.tote)} 일을 돌려줌 ({self.battery[bot.name].level:.0f}%)")
+        if getattr(job.dst, "kind", "") == "pps":
+            job.dst.reserved, job.dst = False, "pps"
+        self.p40_jobs.appendleft(job)
 
     def p40_charge(self, bot, c):
         """잡아 둔 충전소 c 로 가서 충전하고, 충전소 앞까지 나온다"""
@@ -411,7 +420,8 @@ class Mission:
         self.traffic.shrink(bot.name, [path[-1]])
 
     def p40_visit(self, bot, lift, place, tote, take):
-        """토트 밑으로 들어가 들거나 내린 뒤 후진해 나온다. 다음 길을 받을 때까지 그 앞에서 기다린다"""
+        """토트 밑으로 들어가 들거나 내린 뒤 후진해 나온다. 다음 길을 받을 때까지 그 앞에서 기다린다.
+        들기 전에 충전하러 가야 하면 들지 않고 False"""
         if hasattr(place, "id"):
             (x, y, z), k = place.pos, self.aisle_of(place)
             out = (x, self.aisles[k])
@@ -420,6 +430,8 @@ class Mission:
             (x, y, z), k = place.dock, None
             out, yaw = (x + DOCK_ENTRY, y), math.pi
         yield from self.p40_trip(bot, out, k)
+        if take and not self.can_work(bot, "p40"):
+            return False
         self.state[bot.name] = "싣고 내리기"
         yield from bot.face(yaw)
         yield from bot.line(x, y, yaw, 0.4, safe=False)
@@ -429,6 +441,7 @@ class Mission:
         else:
             yield from lift.raise_to(0.0)
         yield from bot.line(*out, yaw, 0.4, safe=False)
+        return True
 
     # --- RS6
     def rs6_loop(self, bot, fork, k):
