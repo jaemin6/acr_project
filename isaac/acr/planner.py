@@ -34,12 +34,15 @@ class Planner:
             self.near[b].append(a)
         self.plan, self.done = {}, {}             # 로봇 -> [Step], 끝낸 단계 수
         self.idle = set()                         # 할 일이 없거나 길을 기다리는 로봇. 비키게 해도 된다
+        self.rule = {}                            # 로봇 -> 지나가도 되는 QR 인지 알려 주는 함수
+        self.keep_out = set()                     # 비켜 줄 때 서면 안 되는 QR (작업대, 충전소, 통로)
         self.memo = {}
 
     # --- 로봇 등록과 진행
     def add(self, name, p):
         self.plan[name], self.done[name] = [Step(p, p, math.inf, 0.0, math.inf)], 0
         self.idle.add(name)
+        self.rule[name] = lambda p: True
 
     def at(self, name):
         """지금 있거나 떠나고 있는 QR"""
@@ -90,7 +93,7 @@ class Planner:
         return [(n, i, s) for n, p in self.plan.items() if n != name and n not in skip
                 for i, s in enumerate(p) if i >= self.done[n]]
 
-    def search(self, start, goals, now, busy, allowed=lambda p: True):
+    def search(self, start, goals, now, busy, allowed):
         """goals 중 가장 빨리 닿는 곳까지의 [Step]. 못 찾으면 None"""
         goals = set(goals)
         if not goals:
@@ -144,13 +147,14 @@ class Planner:
                         t.after.add((name, i))
         self.plan[name], self.done[name] = steps, 0
 
-    def request(self, name, goal, now, allowed=lambda p: True):
+    def request(self, name, goal, now):
         """goal 까지 길을 점유한다. 지금은 길이 없으면 False (나중에 다시 부른다)"""
         if self.moving(name):
             return False
         self.refresh(now)
         start = self.at(name)
         soft = {n for n in self.idle if n != name and not self.moving(n)}
+        allowed = self.rule[name]
         steps = self.search(start, [goal], now, self.others(name, soft), allowed)
         if steps is None:
             return False
@@ -160,9 +164,9 @@ class Planner:
             here = self.at(n)
             fixed = self.others(n, {n})
             keep = [s for p in self.plan.values() for s in p]
-            safe = [p for p in self.near if math.dist(p, here) < 6
+            safe = [p for p in self.near if math.dist(p, here) < 6 and p not in self.keep_out and self.rule[n](p)
                     and not any(self.clash((p, p), (s.a, s.b)) for s in steps + keep if s.a != here or s.b != here)]
-            away = self.search(here, safe, now, fixed)
+            away = self.search(here, safe, now, fixed, self.rule[n])
             if away is None:
                 break
             self.commit(n, away)

@@ -13,10 +13,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from acr.planner import CLEARANCE, Planner
-from acr.site import WEST_X, floor, inbound_y, pps_y, rack_x, aisle_y, under_rack
+from acr.site import WEST_X, aisle_y, inbound_y, pps_y, rack_x, roads, under_rack
 
 N = 4
-POINTS, LINES = floor(N)
+POINTS, LINES = roads(N)
 DOCKS = [(0.0, y) for y in pps_y(N) + inbound_y(N)]
 LOW = [(x, round(y + d * 0.955, 3)) for y in aisle_y(N) for d in (-1, 1) for x in rack_x()[:8]
        if (x, round(y + d * 0.955, 3)) in set(POINTS)]
@@ -45,7 +45,8 @@ def run(names, tasks, planner, rng, limit, noise=True):
                 since[n] = t
             if n in want and round(t / DT) % 5 == 0:
                 goal, loaded, _ = want[n]
-                if planner.request(n, goal, t, (lambda p: not under_rack(p, N)) if loaded else (lambda p: True)):
+                planner.rule[n] = (lambda p: not under_rack(p, N)) if loaded else (lambda p: True)
+                if planner.request(n, goal, t):
                     longest = max(longest, t - since.pop(n))
         for n in names:
             if n not in move and (s := planner.ready(n)):
