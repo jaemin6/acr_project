@@ -2,8 +2,9 @@
 
 실행:  <Isaac Sim 폴더>/python.sh tools/test_qr.py [--map 맵.usd]
   Mission 의 실제 이동 코드를 가짜 로봇으로 돌려 지나간 길을 모은다.
-  - 돌거나 정확히 서는 자리에는 읽을 수 있는 거리 안에 QR 이 있어야 한다
-  - 직선으로 가는 동안 QR 사이가 1 m 를 넘으면 안 된다
+  - 도는 자리에는 읽을 수 있는 거리 안에 QR 이 있어야 한다 (꼭짓점에서 돈다)
+  - 정확히 서는 자리는 가장 가까운 QR 에서 반 칸보다 멀면 안 된다. 그 사이는 바퀴로만 위치를 계산한다
+  - 직선으로 가는 동안 QR 사이가 한 칸을 넘으면 안 된다
 종료 코드: 0 = 모두 통과, 1 = 실패 있음
 """
 import argparse
@@ -29,20 +30,22 @@ import yaml
 
 from acr.charger import find_chargers
 from acr.duty import Duty
+from acr.grid import CELL
 from acr.mission import AISLE_X, RS6_AHEAD, RS6_GAP, SWAP_BAYS, Mission
 from acr.qr import READ_R, find_qr
 from acr.station import find_stations
 from acr.totes import read_slots
 from acr.traffic import Traffic
 
-GAP = 1.0 + 0.01        # QR 사이 최대 거리. 랙 앞에서 랙 밑까지가 1.003 m
+GAP = max(CELL) + 0.01          # QR 사이 최대 거리
+HALF = max(CELL) / 2            # 정확히 서는 자리에서 QR 까지 최대 거리
 
 
 class Bot:
     """목표로 바로 옮겨 가며 지나간 직선과 멈춘 자리를 적는 로봇"""
 
     def __init__(self, name, x, y):
-        self.name, self.pos, self.legs, self.stops = name, (x, y), set(), set()
+        self.name, self.pos, self.legs, self.stops, self.turns = name, (x, y), set(), set(), set()
 
     def pose2d(self):
         return (*self.pos, 0.0)
@@ -55,7 +58,7 @@ class Bot:
         yield
 
     def go(self, x, y, vmax=None):
-        self.stops.add(self.pos)
+        self.turns.add(self.pos)
         yield from self.move(x, y)
 
     def line(self, x, y, yaw, vmax=None, safe=True, tol=0.004):
@@ -64,7 +67,7 @@ class Bot:
             self.stops.add(self.pos)
 
     def face(self, yaw):
-        self.stops.add(self.pos)
+        self.turns.add(self.pos)
         yield
 
 
@@ -105,7 +108,7 @@ def p40_roads(m, homes):
         for b in places:
             run(a())
             run(b())
-    bot.stops.update(homes)
+    bot.turns.update(homes)
     return bot
 
 
@@ -146,16 +149,17 @@ def main():
     m = mission(stage, cfg)
     failed = near <= READ_R
     for bot in (p40_roads(m, homes), rs6_roads(m, fork_x)):
-        off = {s: min(math.dist(s, p) for p in points) for s in bot.stops}
-        bad = sorted(s for s, d in off.items() if d > READ_R)
-        failed |= bool(bad)
-        print(f"[테스트] {bot.name} 돌거나 정확히 서는 자리 {len(off)}곳: QR 까지 최대 {max(off.values()):.2f} m, "
-              f"못 읽는 곳 {len(bad)} {bad[:5]} | {'실패' if bad else '통과'}")
+        for what, places, limit in (("도는 자리", bot.turns, READ_R), ("정확히 서는 자리", bot.stops, HALF)):
+            off = {s: min(math.dist(s, p) for p in points) for s in places}
+            bad = sorted(s for s, d in off.items() if d > limit)
+            failed |= bool(bad)
+            print(f"[테스트] {bot.name} {what} {len(off)}곳: QR 까지 최대 {max(off.values()):.2f} m, "
+                  f"{limit:.2f} m 넘는 곳 {len(bad)} {bad[:5]} | {'실패' if bad else '통과'}")
         gaps = {leg: gap(leg, points) for leg in bot.legs}
         bad = sorted(leg for leg, g in gaps.items() if g > GAP)
         failed |= bool(bad)
         print(f"[테스트] {bot.name} 직선 {len(gaps)}개: QR 사이 최대 {max(gaps.values()):.2f} m, "
-              f"1 m 넘는 곳 {len(bad)} {bad[:5]} | {'실패' if bad else '통과'}")
+              f"한 칸 넘는 곳 {len(bad)} {bad[:5]} | {'실패' if bad else '통과'}")
     return 1 if failed else 0
 
 
