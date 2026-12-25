@@ -33,6 +33,7 @@ class Fork(Axes):
             env.stage.GetPrimAtPath(root + "/joints/fork_length")).GetUpperLimitAttr().Get()
         self.grip_joint = f"/World/Grips/{root.split('/')[-1]}"
         self.tote = None
+        self.pose2d = None      # 로봇이 추정한 위치를 돌려주는 함수. 없으면 실제 위치를 쓴다
         super().__init__(env, root)
 
     def home(self):
@@ -56,9 +57,24 @@ class Fork(Axes):
         return {"lift": rot.ExtractTranslation()[2] - self.tray_z0,
                 "rotate": math.atan2(d[1], d[0]), "extend": ext.ExtractTranslation()[1]}
 
-    def aim(self, pos):
-        """월드 좌표 pos(토트 바닥 중심)에 맞는 (리프트, 회전, 신축) 값"""
-        p = self.env.pose(self.base).GetInverse().Transform(Gf.Vec3d(*pos))
+    def local(self, pos):
+        """월드 좌표를 차체 기준으로 바꾼다. 로봇이 추정한 위치를 쓰면 그만큼 어긋날 수 있다"""
+        if self.pose2d is None:
+            return self.env.pose(self.base).GetInverse().Transform(Gf.Vec3d(*pos))
+        x, y, yaw = self.pose2d()
+        dx, dy = pos[0] - x, pos[1] - y
+        return Gf.Vec3d(math.cos(yaw) * dx + math.sin(yaw) * dy, -math.sin(yaw) * dx + math.cos(yaw) * dy, pos[2])
+
+    def see(self, tote):
+        """포크에 달린 카메라로 본 토트의 위치 (차체 기준). 로봇이 자기 위치를 몰라도 알 수 있다"""
+        return self.rel(tote, self.base).ExtractTranslation()
+
+    def tip(self):
+        """토트를 들고 있으면 토트, 아니면 포크 회전축의 앞뒤 위치 (차체 기준)"""
+        return self.rel(self.tote or self.root + "/fork_rotate", self.base).ExtractTranslation()[0]
+
+    def aim(self, p):
+        """차체 기준 위치 p(토트 바닥 중심)에 맞는 (리프트, 회전, 신축) 값"""
         axis = self.rel(self.root + "/fork_rotate", self.base).ExtractTranslation()
         dx, dy = p[0] - axis[0], p[1] - axis[1]
         best = None
@@ -102,7 +118,7 @@ class Fork(Axes):
     # --- 작업
     def ready(self, pos):
         """팔을 접은 채 높이와 방향만 미리 맞춘다"""
-        lift, rotate, _ = self.aim(pos)
+        lift, rotate, _ = self.aim(self.local(pos))
         yield from self.move(extend=0.0)
         yield from self.move(lift=lift + (LIFT_GAP if self.tote else 0.0), rotate=rotate)
 
@@ -110,7 +126,7 @@ class Fork(Axes):
         """토트를 꺼내 포크 위에 싣는다"""
         if self.tote:
             raise TaskError("이미 토트를 들고 있습니다")
-        lift, rotate, extend = self.aim(self.env.pose(tote).ExtractTranslation())
+        lift, rotate, extend = self.aim(self.see(tote))
         yield from self.move(extend=0.0, grip=0.0)
         yield from self.move(lift=lift, rotate=rotate)
         yield from self.move(extend=extend)
@@ -127,7 +143,7 @@ class Fork(Axes):
         """들고 있는 토트를 월드 좌표 pos(바닥 중심)에 내려놓는다"""
         if not self.tote:
             raise TaskError("들고 있는 토트가 없습니다")
-        lift, rotate, extend = self.aim(pos)
+        lift, rotate, extend = self.aim(self.local(pos))
         yield from self.move(lift=lift + LIFT_GAP, rotate=rotate)
         yield from self.move(extend=extend)
         yield from self.move(lift=lift)

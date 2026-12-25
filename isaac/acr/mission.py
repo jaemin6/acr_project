@@ -48,6 +48,9 @@ class Mission:
         self.chargers = find_chargers(env)
         self.robots = robots
         self.tools = {n: (Fork if r.cfg["tool"] == "fork" else Lifter)(env, r.root) for n, r in robots.items()}
+        for n, r in robots.items():
+            if r.estimated:
+                self.tools[n].pose2d = r.pose2d
         self.initial = {str(p.GetPath()): p.GetAttribute("acr:slot").Get()
                         for p in env.stage.GetPrimAtPath(TOTES).GetChildren()}
         self.created, self.hidden = [], []
@@ -516,7 +519,7 @@ class Mission:
             self.state[bot.name] = "일하는 중"
             job = queue.popleft()
             self.log(f"{bot.name}: {self.label(job.tote)} {self.label(job.src)} -> {self.label(job.dst)}")
-            yield from self.rs6_goto(bot, fork, k, yaw, tuple(self.env.pose(job.tote).ExtractTranslation()))
+            yield from self.rs6_goto(bot, fork, k, yaw, job.src.pos, job.tote)
             yield from fork.take(job.tote)
             self.leave(job.tote, job.src)
             yield from self.rs6_goto(bot, fork, k, yaw, job.dst.pos)
@@ -526,8 +529,8 @@ class Mission:
             if self.waiting[k]:
                 yield from self.rs6_clear(bot, fork, k, yaw)
 
-    def rs6_goto(self, bot, fork, k, yaw, pos):
-        """pos 앞에 서서 포크 높이를 맞춘 뒤, 실제 포크(또는 든 토트) 위치로 한 번 더 맞춘다"""
+    def rs6_goto(self, bot, fork, k, yaw, pos, tote=None):
+        """pos 앞에 서서 포크 높이를 맞춘 뒤 한 번 더 맞춘다. 집을 토트가 있으면 카메라로 본 토트에, 없으면 pos 에"""
         bx = pos[0] - self.fork_x * math.cos(yaw)
         if min(bx, bot.pose2d()[0]) < RS6_CLEAR_X:
             yield from self.enter(bot, k)
@@ -536,9 +539,9 @@ class Mission:
         yield from bot.line(bx, self.aisles[k], yaw, tol=0.003)
         yield from fork.ready(pos)
         # 높이 올릴수록 차체의 작은 기울기로 포크가 치우친다 (2.2 m 에서 7~11 mm)
-        tip = self.env.pose(fork.tote or bot.root + "/fork_rotate").ExtractTranslation()[0]
-        if abs(pos[0] - tip) > 0.003:
-            yield from bot.line(bot.pose2d()[0] + pos[0] - tip, self.aisles[k], yaw, tol=0.002)
+        miss = (fork.see(tote) if tote else fork.local(pos))[0] - fork.tip()
+        if abs(miss) > 0.003:
+            yield from bot.line(bot.pose2d()[0] + miss * math.cos(yaw), self.aisles[k], yaw, tol=0.002)
         if bx >= RS6_CLEAR_X:
             self.exit(bot, k)
 
