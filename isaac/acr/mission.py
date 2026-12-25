@@ -345,7 +345,7 @@ class Mission:
             self.state[bot.name] = "길 기다림"
             yield
         self.state[bot.name] = "이동"
-        yield from bot.line(*c.front, south, 0.3)
+        yield from bot.line(*c.front, south, 0.3, safe=False)       # 뒤쪽 컨베이어가 가까워 라이다가 멈춘다
         self.traffic.shrink(bot.name, [c.front])
         c.user = None
 
