@@ -25,6 +25,8 @@ import traceback
 from itertools import combinations
 from pathlib import Path
 
+from pxr import Gf
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -72,6 +74,11 @@ def main():
             nearest = min(nearest, (math.dist(pos[a], pos[b]), f"{a}-{b} {m.t:.0f}초"))
         errors = [f"{n}: {r.error}" for n, r in ctl.robots.items() if r.error]
 
+    print(f"[측정] 위치: {cfg['settings']['pose']}, 추정 오차 최대", {
+        n: f"{r.pose_err[0] * 1000:.0f} mm {math.degrees(r.pose_err[1]):.1f}도" for n, r in ctl.robots.items()})
+    off = sorted(((env.pose(t).ExtractTranslation() - Gf.Vec3d(*m.slots[i].pos)).GetLength() * 1000, i)
+                 for i, t in m.where.items() if t != "예약" and t not in m.busy)[::-1]
+    print(f"[측정] 보관 중인 토트가 자리에서 벗어난 거리: 큰 것부터 {[f'{i} {d:.0f} mm' for d, i in off[:6]]}")
     print(f"[테스트] 시간 {m.t:.0f}초, 처리 {m.count}")
     print("[테스트] 통로 담당:", {k + 1: n for k, n in m.duty.owner.items()},
           "쌓인 일:", {k + 1: len(j) for k, j in m.duty.jobs.items()})

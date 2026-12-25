@@ -47,6 +47,7 @@ class Robot:
         self.blocked_t = self.stuck_t = 0.0
         self.stuck_warned = False
         self.last_pos = None
+        self.pose_err = [0.0, 0.0]              # 채점용: 추정 위치의 가장 큰 오차 (m, rad)
         self.loc, self.wheels = None, None     # 엔코더와 QR 로 계산한 위치, 지난번 바퀴 각도
         self.keys.clear()
         self.task, self.error = None, None
@@ -244,6 +245,9 @@ class Robot:
             seen = self.qr.read(self.true_pose())
             if seen:
                 self.loc.correct(seen, *self.qr_sd)
+        x, y, yaw = self.true_pose()
+        self.pose_err = [max(self.pose_err[0], math.hypot(self.loc.x - x, self.loc.y - y)),
+                         max(self.pose_err[1], abs(wrap(self.loc.yaw - yaw)))]
         if t >= self.next_scan:
             self.scan()
             self.next_scan = t + self.scan_dt

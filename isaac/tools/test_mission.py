@@ -19,6 +19,7 @@ from isaacsim import SimulationApp
 
 app = SimulationApp({"headless": True})
 
+import math
 import traceback
 from pathlib import Path
 
@@ -58,6 +59,8 @@ def main():
         app.update()
         ctl.update()
 
+    print(f"[측정] 위치: {cfg['settings']['pose']}, 추정 오차 최대", {
+        n: f"{r.pose_err[0] * 1000:.0f} mm {math.degrees(r.pose_err[1]):.1f}도" for n, r in ctl.robots.items()})
     failed = []
 
     def check(label, ok, text):

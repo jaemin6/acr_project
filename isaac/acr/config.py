@@ -1,4 +1,5 @@
 """robots.yaml 을 읽고 잘못된 값을 미리 찾아낸다."""
+import os
 import re
 
 import yaml
@@ -17,6 +18,7 @@ def load_config(path, root):
     with open(path, encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
     cfg["settings"] = {**SETTINGS, **cfg["settings"]}
+    cfg["settings"]["pose"] = os.environ.get("ACR_POSE", cfg["settings"]["pose"])      # 시험할 때 바꿔 보기 쉽게
     cfg["totes"] = {**TOTES, **(cfg.get("totes") or {})}
     cfg["flow"] = {**FLOW, **(cfg.get("flow") or {})}
     cfg["battery"] = {**BATTERY, **(cfg.get("battery") or {})}
