@@ -5,6 +5,7 @@ from pxr import Gf
 
 from .axes import TaskError
 from .localizer import Localizer
+from .qr import Reader, find_qr
 
 SIDE_MARGIN = 0.05
 WP_TOL = 0.15          # 목표에 도착했다고 보는 거리
@@ -25,6 +26,8 @@ class Robot:
         self.env, self.name, self.cfg = env, name, rtype
         self.scan_dt = 1.0 / settings["scan_hz"]
         self.manual_acc = settings["manual_acc"]
+        self.qr_dt, self.qr_sd = 1.0 / settings["qr_hz"], (settings["qr_pos_sd"], math.radians(settings["qr_yaw_sd"]))
+        self.qr = Reader(find_qr(env.stage), *self.qr_sd, seed=name)
         self.root = "/World/" + name
         self.base = self.root + "/base_link"
         self.lidars = env.lidars(self.base)
@@ -38,12 +41,12 @@ class Robot:
     def reset(self):
         self.v = self.w = 0.0
         self.front, self.back = (INF, ""), (INF, "")   # (여유 거리, 물체 경로)
-        self.next_scan = 0.0
+        self.next_scan = self.next_qr = 0.0
         self.hits = []
         self.blocked_t = self.stuck_t = 0.0
         self.stuck_warned = False
         self.last_pos = None
-        self.loc, self.wheels = None, None     # 엔코더로 계산한 위치, 지난번 바퀴 각도
+        self.loc, self.wheels = None, None     # 엔코더와 QR 로 계산한 위치, 지난번 바퀴 각도
         self.keys.clear()
         self.task, self.error = None, None
         self.cmd, self.safe = (0.0, 0.0), True
@@ -228,6 +231,11 @@ class Robot:
     def step(self, dt, t):
         c = self.cfg
         self.read_encoder()
+        if t >= self.next_qr:
+            self.next_qr = t + self.qr_dt
+            seen = self.qr.read(self.pose2d())
+            if seen:
+                self.loc.correct(seen, *self.qr_sd)
         if t >= self.next_scan:
             self.scan()
             self.next_scan = t + self.scan_dt
