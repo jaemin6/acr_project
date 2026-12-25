@@ -45,4 +45,8 @@ class Reader:
 
     def read(self, pose):
         """실제 위치 pose 에서 QR 이 보이면 거기서 계산한 로봇의 (x, y, 방향), 안 보이면 None"""
-        raise NotImplementedError
+        x, y, yaw = pose
+        if not any(math.hypot(x - px, y - py) <= READ_R for px, py in self.points):
+            return None
+        g = self.rng.gauss
+        return x + g(0, self.pos_sd), y + g(0, self.pos_sd), yaw + g(0, self.yaw_sd)
