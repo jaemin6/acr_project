@@ -20,12 +20,13 @@ sys.path.insert(0, str(ROOT))
 
 from acr.config import load_config
 from acr.controller import Controller
+from acr.grid import node
 from acr.localizer import Localizer
 from acr.robot import wrap
 from acr.scene import build_scene
 from acr.sim import IsaacEnv
 
-LANES = {"p40": (-1.3, -2.1, 9.142), "rs6": (16.4, 1.306, 9.142)}     # x, 남쪽 끝 y, 북쪽 끝 y. 도는 자리인 양 끝에 QR 이 있다
+LANES = {"p40": (*node(-2, -5), node(-2, 12)[1]), "rs6": (*node(23, 0), node(23, 12)[1])}     # x, 남쪽 끝 y, 북쪽 끝 y. 도는 자리인 양 끝에 QR 이 있다
 TRIPS = 5           # 왕복 횟수
 LIMIT = 600.0       # 제한 시간 (시뮬레이션 초)
 

@@ -124,7 +124,7 @@ def main():
     cfg["robots"] = {n: cfg["robots"][n] for n in names}
     cfg["flow"]["enabled"] = False
     # 넓은 곳에서 시험한다: P40 은 서쪽 통로, RS6 는 동쪽 통로
-    lanes = {"p40": (-1.6, -2.0, 8.0), "rs6": (16.8, 1.0, 8.0)}
+    lanes = {"p40": (-1.6, -2.0, 8.0), "rs6": (17.0, 1.0, 8.0)}
     for r in cfg["robots"].values():
         x, y0, y1 = lanes[r["type"]]
         r.update(start=[x, y0, 90], route=[(x, y1), (x, y0)])
