@@ -19,14 +19,15 @@ sys.modules.setdefault("pxr", MagicMock())        # 이 테스트는 USD 를 쓰
 from acr.battery import URGENT, Battery
 from acr.charger import Charger
 from acr.duty import Duty
+from acr.grid import DOCK_ENTRY, P40_CHARGERS, P40_HOME, RS6_STOP_X, STATIONS
 from acr.mission import RS6_AHEAD, RS6_GAP, Mission
 from acr.traffic import Traffic
 
 DT, SPEED = 0.1, 0.8
 AISLES = [1.306, 3.918, 6.530, 9.142]
-DOCKS = [(-3.2, 0.6), (-3.2, 4.0), (-3.2, 7.4)]
-HOMES = [(-3.0, -1.2), (-3.0, -2.1), (-3.0, -3.0)]
-IN_AISLE = [0.36, 1.09, 1.81, 2.54]
+DOCKS = [(x + DOCK_ENTRY, y) for _, _, (x, y) in STATIONS]
+HOMES = P40_HOME
+IN_AISLE = [0.3625, 1.0875, 1.8125, 2.5375]
 
 
 class Bot:
@@ -60,7 +61,7 @@ def world(starts):
     m.blocked, m.home, m.state, m.battery = {}, {}, {}, {}
     m.cfg = {"battery": dict(start=29.0, drain_move=0.05, drain_idle=0.01, charge=1.0, idle_low=60.0,
                              idle_time=30.0, idle_max=1, urgent_low=30.0, urgent_full=50.0, stop_low=25.0)}
-    m.chargers = [Charger(f"P40_{i + 1}", "p40", (x, -0.35), (x, -2.125)) for i, x in enumerate((-5.9, -7.1))]
+    m.chargers = [Charger(f"P40_{i + 1}", "p40", front, dock) for i, (front, dock) in enumerate(P40_CHARGERS)]
     bots = [Bot(f"P{i + 1}", p) for i, (p, _) in enumerate(starts)]
     for b, h, (p, k) in zip(bots, HOMES, starts):
         m.home[b.name] = h
@@ -97,12 +98,12 @@ def run(m, bots, tasks, limit, others=(), near=0.78):
 
 def swap():
     """통로 안의 P1 은 PPS_1 로, PPS_1 앞의 P2 는 그 통로로: 서로의 자리를 원한다"""
-    m, bots = world([((0.36, AISLES[0]), 0), (DOCKS[1], None)])
-    return run(m, bots, [m.p40_trip(bots[0], DOCKS[1]), m.p40_trip(bots[1], (1.09, AISLES[0]), 0)], 300)
+    m, bots = world([((0.3625, AISLES[0]), 0), (DOCKS[3], None)])
+    return run(m, bots, [m.p40_trip(bots[0], DOCKS[3]), m.p40_trip(bots[1], (1.09, AISLES[0]), 0)], 300)
 
 
 def busy(seed, trips):
-    """3대가 무작위로 계속 오간다. RS6 도 가끔 통로를 쓴다"""
+    """P40 이 모두 무작위로 계속 오간다. RS6 도 가끔 통로를 쓴다"""
     rng = random.Random(seed)
     m, bots = world([(h, None) for h in HOMES])
     goals = {}                       # 가는 중인 도크. PPS 예약처럼 같은 도크로 두 대가 가지는 않는다
@@ -115,8 +116,9 @@ def busy(seed, trips):
                 yield from m.p40_charge(b, c)
                 m.battery[b.name].level = 29.0
                 continue
-            if rng.random() < 0.5:
-                d = rng.choice([d for d in DOCKS if d not in goals.values()])
+            free = [d for d in DOCKS if d not in goals.values()]
+            if free and rng.random() < 0.5:
+                d = rng.choice(free)
                 goals[b.name] = d
                 yield from m.p40_trip(b, d)
                 goals.pop(b.name)
@@ -157,7 +159,7 @@ def shift(seed, trips):
     rng = random.Random(seed)
     m, _ = world([])
     m.road, m.duty = Traffic(RS6_GAP, RS6_AHEAD), Duty(AISLES)
-    bots = [Rs6(f"RS6_{k + 1}", (7.0, AISLES[k])) for k in range(3)]
+    bots = [Rs6(f"RS6_{k + 1}", (RS6_STOP_X, AISLES[k])) for k in range(3)]
     fork = MagicMock(cmd={"lift": 0.0})
     for k, b in enumerate(bots):
         m.duty.take(b.name, k)
@@ -204,7 +206,7 @@ if __name__ == "__main__":
     times = [t for t in results if isinstance(t, float)]
     stuck = [s for s, t in enumerate(results) if t is None]
     near = [f"seed {s}: {t}" for s, t in enumerate(results) if isinstance(t, str)]
-    print(f"[테스트] 무작위 {args.seeds}회 x 3대 x {args.trips}번 이동: 완료 {len(times)}, 막힘 {len(stuck)} {stuck[:5]}, "
+    print(f"[테스트] 무작위 {args.seeds}회 x {len(HOMES)}대 x {args.trips}번 이동: 완료 {len(times)}, 막힘 {len(stuck)} {stuck[:5]}, "
           f"너무 가까움 {len(near)} {near[:2]}, 평균 {sum(times) / max(1, len(times)):.0f}초 | "
           f"{'실패' if stuck or near else '통과'}")
     with Pool(min(8, args.seeds)) as pool:

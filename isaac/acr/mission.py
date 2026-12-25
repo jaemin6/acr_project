@@ -15,19 +15,18 @@ from .battery import URGENT, Battery
 from .charger import find_chargers, find_free
 from .duty import Duty
 from .fork import Fork
+from .grid import DOCK_ENTRY, LANES, RS6_ROAD_X, RS6_STOP_X
 from .lifter import RAISE, Lifter
 from .station import find_stations
 from .totes import TOTES, add_tote, read_slots
 from .traffic import Traffic
 
-LANES = (-2.15, -1.3)  # P40 이 남북으로 다니는 두 길: 작업 구역 쪽, 랙 쪽
-DOCK_ENTRY = 1.3       # 도크 앞에서 방향을 맞추는 거리
 SWAP_BAYS = 2          # 교환 구역의 칸 수
 RS6_CLEAR_X = 4.2      # RS6 가 이보다 동쪽이면 교환 구역을 완전히 비운 것
 # RS6 가 옆 통로로 넘어가는 길. 통로 동쪽 끝에 선 RS6 와 충전 중인 RS6 양쪽에서 라이다 정지 거리(0.6)보다 멀다
-EAST_X = 16.4
+EAST_X = RS6_ROAD_X
 RS6_GAP, RS6_AHEAD = 2.1, 0.65     # 길 예약 간격: 두 대가 제자리에서 돌아도 닿지 않게 (회전 반경 1.03), 라이다 정지 거리 0.6
-AISLE_X = 7.0          # RS6 가 통로에 들어가 멈추는 위치
+AISLE_X = RS6_STOP_X   # RS6 가 통로에 들어가 멈추는 위치
 TRAVEL_LIFT = 0.8      # RS6 가 멀리 움직일 때 포크 높이 상한 (m)
 
 
