@@ -254,17 +254,22 @@ class Mission:
 
     # --- 교환 구역
     def enter(self, bot, k):
+        """RS6 가 교환 구역에 들어간다. 기다리는 P40 보다 먼저 들어간다"""
+        if self.zone[k] != bot.name and bot.name not in self.waiting[k]:
+            self.waiting[k].insert(0, bot.name)
         while not self.my_turn(bot, k):
             yield
         self.take_zone(bot, k)
 
     def my_turn(self, bot, k):
-        """줄을 서고, 구역이 비었고 맨 앞이면 True. 이미 쓰고 있으면 줄과 상관없이 True"""
+        """줄을 서고, 구역이 비었고 들어가도 되면 True. 이미 쓰고 있으면 줄과 상관없이 True.
+        P40 은 RS6 가 기다리지 않으면 순서와 상관없이 길이 나는 대로 들어간다. 길이 막힌 P40 이 빈 구역을 잡아 두지 않게 한다"""
         if self.zone[k] == bot.name:
             return True
-        if bot.name not in self.waiting[k]:
-            self.waiting[k].append(bot.name)
-        return self.zone[k] is None and self.waiting[k][0] == bot.name
+        line = self.waiting[k]
+        if bot.name not in line:
+            line.append(bot.name)
+        return self.zone[k] is None and (line[0] == bot.name or bot.name in self.home and line[0] in self.home)
 
     def take_zone(self, bot, k):
         if bot.name in self.waiting[k]:

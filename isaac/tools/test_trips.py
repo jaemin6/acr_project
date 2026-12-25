@@ -102,6 +102,21 @@ def swap():
     return run(m, bots, [m.p40_trip(bots[0], DOCKS[3]), m.p40_trip(bots[1], (1.09, AISLES[0]), 0)], 300)
 
 
+def rs6_first():
+    """통로를 쓰던 P40 이 나가면, 먼저 줄 선 P40 보다 RS6 가 먼저 들어간다"""
+    m, bots = world([((0.3625, AISLES[0]), 0), (HOMES[1], None)])
+    r = Bot("RS6_1", None)
+    late = m.p40_trip(bots[1], (1.0875, AISLES[0]), 0)
+    next(late)
+    enter = m.enter(r, 0)
+    next(enter)
+    m.exit(bots[0], 0)
+    next(late)
+    first = m.zone[0] is None          # P40 은 비었어도 들어가지 않는다
+    next(enter, None)
+    return first and m.zone[0] == r.name
+
+
 def busy(seed, trips):
     """P40 이 모두 무작위로 계속 오간다. RS6 도 가끔 통로를 쓴다"""
     rng = random.Random(seed)
@@ -201,6 +216,9 @@ if __name__ == "__main__":
     t = swap()
     print(f"[테스트] 서로의 자리로 가기: {'%.0f초' % t if t else '300초 안에 끝나지 않음'} | {'통과' if t else '실패'}")
     failed += t is None
+    good = rs6_first()
+    print(f"[테스트] 통로가 비면 RS6 가 먼저: {'통과' if good else '실패'}")
+    failed += not good
     with Pool(min(8, args.seeds)) as pool:
         results = pool.starmap(trial, [(s, args.trips) for s in range(args.seeds)])
     times = [t for t in results if isinstance(t, float)]
