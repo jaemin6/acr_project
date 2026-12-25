@@ -15,3 +15,7 @@ class Localizer:
         self.x += dist * math.cos(mid)
         self.y += dist * math.sin(mid)
         self.yaw = math.remainder(self.yaw + turn, 2 * math.pi)
+
+    def correct(self, seen, pos_sd, yaw_sd):
+        """QR 로 읽은 위치 seen 으로 추정 위치를 바로잡는다. sd 는 읽을 때의 오차 크기"""
+        raise NotImplementedError
