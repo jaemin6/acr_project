@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from acr.site import AISLE_W, EAST_ROWS, PITCH, RACK_D, WEST_ROWS, WEST_X, aisle_y, bay_slots, codes, free, load, rows
+from acr.site import AISLE_W, LOW_Z, POSTS_X, RACK_H, STORE_Z, EAST_ROWS, PITCH, RACK_D, WEST_ROWS, WEST_X, aisle_y, bay_slots, codes, free, load, rack_rows, rows, slots
 
 ok = True
 
@@ -31,8 +31,28 @@ check("기둥 자리의 QR 은 뺌", gone == [(1.764, 8.48), (1.764, 9.2), (1.76
 # 도면의 네 번째 랙 칸에서 잰 토트 중심
 check("위 단 토트 자리", bay_slots(3) == [12.262, 12.682, 13.102, 13.522, 13.942], bay_slots(3))
 check("맨 아래 단 토트 자리", bay_slots(3, low=True) == [12.352, 12.852, 13.352, 13.852], bay_slots(3, low=True))
-check("좁은 칸", (len(bay_slots(2)), len(bay_slots(2, low=True))) == (3, 2))
+check("좁은 칸은 보관만", (len(bay_slots(2)), len(bay_slots(2, low=True))) == (3, 0))
 check("랙과 통로가 통로 간격 안에 들어감", AISLE_W + 2 * RACK_D <= PITCH + 1e-9, f"{AISLE_W + 2 * RACK_D:.3f} m")
+check("단 높이", len(STORE_Z) == 8 and STORE_Z[0] == 0.952 and STORE_Z[-1] == 4.102 and STORE_Z[-1] + 0.35 < RACK_H, STORE_Z)
+all_slots = slots(n)
+low = [s for s in all_slots.values() if s.level == 1]
+check("보관 위치", len(low) == n * 2 * 16 and len(all_slots) - len(low) == n * 2 * 23 * 2 * 8,
+      f"주고받는 자리 {len(low)}곳, 보관 {len(all_slots) - len(low)}곳")
+TOTE = (0.40, 0.60, 0.34)
+hit = 0
+by_level = {}
+for s in all_slots.values():
+    by_level.setdefault((s.row, s.level), []).append(s)
+for group in by_level.values():
+    for i, p in enumerate(group):
+        hit += any(all(abs(p.pos[k] - q.pos[k]) < TOTE[k] - 1e-6 for k in (0, 1)) for q in group[i + 1:])
+rise = min(b - a for a, b in zip((LOW_Z,) + STORE_Z, STORE_Z))
+check("토트끼리 겹치지 않음", hit == 0 and rise > TOTE[2], f"단 사이 여유 {(rise - TOTE[2]) * 1000:.0f} mm")
+faces = {r: f for r, f in enumerate(rack_rows(n), 1)}
+inside = all(0 <= (s.pos[1] - faces[s.row][0]) * faces[s.row][1] - 0.30 + 1e-6 and
+             (s.pos[1] - faces[s.row][0]) * faces[s.row][1] + 0.30 <= RACK_D and
+             POSTS_X[s.bay - 1] + 0.045 <= s.pos[0] - 0.2 and s.pos[0] + 0.2 <= POSTS_X[s.bay] - 0.045 for s in all_slots.values())
+check("토트가 랙 안에 들어감", inside)
 for bad in ("0", "2.5", "넷", "true"):
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", encoding="utf-8") as f:
         f.write(f"aisles: {bad}\n")

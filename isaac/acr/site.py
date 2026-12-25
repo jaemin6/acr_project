@@ -3,6 +3,7 @@
 도면에서는 QR 이 칸 가운데에 있지만, 현장 바닥에는 QR 끼리 잇는 선을 그려 QR 이 꼭짓점에 있다.
 원점: x 는 작업대 바로 앞 QR, y 는 첫 번째 통로의 중심. 단위 m.
 """
+from dataclasses import dataclass
 from itertools import accumulate
 from pathlib import Path
 
@@ -60,9 +61,46 @@ LOW_PITCH, LOW_ROW = 0.50, 0.38                  # 맨 아래 단: 앞줄만 있
 POST = 0.09
 
 
+# 높이는 도면의 랙 옆모습(8 layers rack)에서 기둥 발판 아랫면을 바닥으로 보고 쟀다
+LOW_Z = 0.494                                    # 주고받는 단의 토트 바닥
+STORE_Z = tuple(round(0.952 + 0.45 * k, 3) for k in range(8))      # 보관하는 8단
+RACK_H = 4.722
+
+
+@dataclass(frozen=True)
+class Slot:
+    id: str         # R02-B05-L3-S2-D1 = 랙 줄 2, 칸 5, 단 3, 옆으로 2번째, 앞줄. 단 1 은 주고받는 단, D2 는 안쪽 줄
+    row: int
+    bay: int
+    level: int
+    depth: int
+    pos: tuple      # 토트 바닥 중심
+
+
 def bay_slots(i, low=False):
-    """i 번째 랙 칸에 놓는 토트 중심의 x"""
+    """i 번째 랙 칸에 놓는 토트 중심의 x. 좁은 칸에는 주고받는 단이 없다"""
     a, b = POSTS_X[i], POSTS_X[i + 1]
+    if low and b - a < 2:
+        return []
     pitch = LOW_PITCH if low else TOTE_PITCH
     n = int((b - a - POST - 0.40) / pitch + 1e-6) + 1
     return [round((a + b) / 2 + (k - (n - 1) / 2) * pitch, 3) for k in range(n)]
+
+
+def rack_rows(aisles):
+    """[(통로 쪽 랙 앞면의 y, 안쪽 방향 +1 북 / -1 남)]. 남쪽부터"""
+    return [(round(y + d * AISLE_W / 2, 3), d) for y in aisle_y(aisles) for d in (-1, 1)]
+
+
+def slots(aisles):
+    """{위치 번호: Slot}"""
+    out = {}
+    for r, (face, d) in enumerate(rack_rows(aisles), 1):
+        for b in range(len(POSTS_X) - 1):
+            levels = [(LOW_Z, bay_slots(b, True), (LOW_ROW,))] + [(z, bay_slots(b), TOTE_ROWS) for z in STORE_Z]
+            for n, (z, xs, deep) in enumerate(levels, 1):
+                for i, x in enumerate(xs, 1):
+                    for k, into in enumerate(deep, 1):
+                        name = f"R{r:02d}-B{b + 1:02d}-L{n}-S{i}-D{k}"
+                        out[name] = Slot(name, r, b + 1, n, k, (x, round(face + d * into, 3), z))
+    return out
