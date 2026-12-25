@@ -21,6 +21,7 @@ from .station import find_stations
 from .totes import TOTES, add_tote, read_slots
 from .traffic import Traffic
 
+PATIENCE = 60.0       # P40 이 이만큼 기다리면 다른 P40 이 그 길을 새로 잡지 않는다 (초)
 SWAP_BAYS = 2          # 교환 구역의 칸 수
 RS6_CLEAR_X = 4.2      # RS6 가 이보다 동쪽이면 교환 구역을 완전히 비운 것
 # RS6 가 옆 통로로 넘어가는 길. 통로 동쪽 끝에 선 RS6 와 충전 중인 RS6 양쪽에서 라이다 정지 거리(0.6)보다 멀다
@@ -68,6 +69,7 @@ class Mission:
         self.road = Traffic(RS6_GAP, RS6_AHEAD)     # RS6 가 옆 통로로 넘어가는 동쪽 길
         self.inside = {}                # P40 -> 들어가 있는 통로
         self.blocked = {}               # 기다리는 P40 -> 길을 막고 있는 P40 들
+        self.queue = {}                 # 기다리는 P40 -> (기다리기 시작한 시각, 가려는 길들, 가려는 통로)
         self.home = {}                  # P40 -> 대기 자리
         self.state = {}                 # 로봇 -> 지금 하는 일
         self.spent = {}                 # 로봇 -> {하는 일: 쓴 시간(초)}
@@ -374,11 +376,12 @@ class Mission:
                     break
                 self.state[bot.name] = "길 기다림"
             else:
+                self.queue.setdefault(bot.name, (self.t, [], k))
                 self.blocked.pop(bot.name, None)     # 길이 아니라 통로 차례를 기다리는 중
                 self.state[bot.name] = "통로 기다림"
             home = self.home[bot.name]
             if self.in_the_way(bot) and math.dist(bot.pose2d()[:2], home) > 0.3:
-                path = self.book(bot, home, None)
+                path = self.book(bot, home, None, yielding=True)
                 if path:
                     self.log(f"{bot.name}: 길을 비켜 대기 자리로")
                     yield from self.p40_drive(bot, path, None)
@@ -387,7 +390,7 @@ class Mission:
             self.take_zone(bot, k)
         yield from self.p40_drive(bot, path, k)
 
-    def book(self, bot, goal, k):
+    def book(self, bot, goal, k, yielding=False):
         """goal 까지 길을 예약하고 돌려준다. 두 길이 모두 막혀 있으면 누가 막는지 적어 두고 None"""
         x, y, _ = bot.pose2d()
         old = self.inside.get(bot.name)
@@ -398,12 +401,34 @@ class Mission:
             paths = [[(x, y), (lane, y), (lane, goal[1]), goal] for lane in lanes]
         blockers = set()
         for path in paths:
-            if self.traffic.reserve(bot.name, path):
+            if (yielding or not self.must_yield(bot, path, k)) and self.traffic.reserve(bot.name, path):
                 self.blocked.pop(bot.name, None)
+                self.queue.pop(bot.name, None)
                 return path
             blockers.update(self.traffic.blockers(bot.name, path))
+        if not yielding:
+            self.queue[bot.name] = (self.queue.get(bot.name, (self.t,))[0], paths, k)
         self.blocked[bot.name] = blockers
         return None
+
+    def rank(self, name):
+        """기다리는 P40 의 순서. 큰 쪽이 먼저: RS6 가 기다리는 통로에서 나갈 P40, 그다음 오래 기다린 P40"""
+        inside = self.inside.get(name)
+        rs6 = inside is not None and any(n not in self.home for n in self.waiting[inside])
+        return rs6, self.t - self.queue[name][0] if name in self.queue else 0.0
+
+    def must_yield(self, bot, path, k):
+        """나보다 먼저 가야 할 P40 의 길을 막게 되면 True. 이미 그 길을 막고 서 있으면 비키는 편이 나으므로 False"""
+        mine = self.rank(bot.name)
+        for n, (_, paths, aisle) in self.queue.items():
+            theirs = self.rank(n)
+            if n == bot.name or theirs <= mine or not (theirs[0] or theirs[1] > PATIENCE):
+                continue
+            if bot.name in self.blocked.get(n, ()):
+                continue
+            if k is not None and k == aisle or all(self.traffic.overlap(path, p) for p in paths):
+                return True
+        return False
 
     def in_the_way(self, bot):
         """기다리는 동안 다른 로봇의 길이나 통로를 막고 있는지"""

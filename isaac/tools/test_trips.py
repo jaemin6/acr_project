@@ -20,7 +20,7 @@ from acr.battery import URGENT, Battery
 from acr.charger import Charger
 from acr.duty import Duty
 from acr.grid import DOCK_ENTRY, P40_CHARGERS, P40_HOME, RS6_STOP_X, STATIONS
-from acr.mission import RS6_AHEAD, RS6_GAP, Mission
+from acr.mission import PATIENCE, RS6_AHEAD, RS6_GAP, Mission
 from acr.traffic import Traffic
 
 DT, SPEED = 0.1, 0.8
@@ -58,7 +58,7 @@ def world(starts):
     m.traffic, m.inside = Traffic(), {}
     m.zone = dict.fromkeys(range(4))
     m.waiting = {k: [] for k in m.zone}
-    m.blocked, m.home, m.state, m.battery = {}, {}, {}, {}
+    m.blocked, m.queue, m.home, m.state, m.battery = {}, {}, {}, {}, {}
     m.cfg = {"battery": dict(start=29.0, drain_move=0.05, drain_idle=0.01, charge=1.0, idle_low=60.0,
                              idle_time=30.0, idle_max=1, urgent_low=30.0, urgent_full=50.0, stop_low=25.0)}
     m.chargers = [Charger(f"P40_{i + 1}", "p40", front, dock) for i, (front, dock) in enumerate(P40_CHARGERS)]
@@ -115,6 +115,18 @@ def rs6_first():
     first = m.zone[0] is None          # P40 은 비었어도 들어가지 않는다
     next(enter, None)
     return first and m.zone[0] == r.name
+
+
+def longest_first():
+    """오래 기다린 P40 이 가려는 통로를 나중에 온 P40 이 먼저 잡지 않는다. 덜 기다렸으면 먼저 잡아도 된다"""
+    out = []
+    for wait in (PATIENCE - 1, PATIENCE + 1):
+        m, bots = world([(HOMES[0], None), (HOMES[1], None)])
+        m.t = 100.0
+        goal = (0.3625, AISLES[0])
+        m.queue[bots[0].name] = (m.t - wait, [], 0)
+        out.append(m.book(bots[1], goal, 0) is not None)
+    return out == [True, False]
 
 
 def busy(seed, trips):
@@ -218,6 +230,9 @@ if __name__ == "__main__":
     failed += t is None
     good = rs6_first()
     print(f"[테스트] 통로가 비면 RS6 가 먼저: {'통과' if good else '실패'}")
+    failed += not good
+    good = longest_first()
+    print(f"[테스트] P40 끼리는 오래 기다린 쪽이 먼저: {'통과' if good else '실패'}")
     failed += not good
     with Pool(min(8, args.seeds)) as pool:
         results = pool.starmap(trial, [(s, args.trips) for s in range(args.seeds)])

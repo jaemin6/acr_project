@@ -50,6 +50,10 @@ class Traffic:
         self.clearance, self.ahead = clearance, ahead       # 기본값은 P40 기준
         self.held = {}             # 로봇 이름 -> 예약한 길 (점 목록)
 
+    def overlap(self, a, b):
+        """두 길이 서로 겹치는지"""
+        return any(gap(s, t) < self.clearance for s in sweep(a, self.ahead) for t in sweep(b, self.ahead))
+
     def blockers(self, name, points):
         """points 로 가려 할 때 길이 겹치는 로봇들"""
         mine = sweep(points, self.ahead)
