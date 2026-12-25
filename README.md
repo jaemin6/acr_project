@@ -87,6 +87,7 @@ cd isaac
 | `tools/test_mission.py --flow return` | 주문 → PPS → 랙 복귀 | 통과 |
 | `tools/test_traffic.py` | P40 3대가 서로 막지 않는지 (600초). `--battery P40_01=29` 로 잔량을 정할 수 있음 | 통과 |
 | `tools/test_charge.py` | P40 과 RS6 가 충전하고 돌아오기 | 통과 |
+| `tools/test_qr.py` | 다니는 모든 길에 바닥 QR 이 있는지 | 통과 |
 
 아래는 Isaac Sim 없이 `python3` 로 바로 실행합니다.
 
