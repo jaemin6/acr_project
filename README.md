@@ -41,12 +41,15 @@ Simulation and control system for an Autonomous Case-handling Robot (ACR) in aut
   - [x] P40 3대: 길 예약, 선착순, 비켜 주기, 2차선
   - [x] RS6 가 통로를 옮겨 다니며 빈자리를 이어받기
   - [x] 충전: 유휴 충전, 긴급 충전, 충전소 나눠 쓰기
-- [ ] 5단계: 위치 추정 (엔코더 + 바닥 QR)
+- [ ] 5단계: 위치 추정 (진행 중)
+  - [x] 엔코더로 위치 계산
+  - [x] 바닥 QR 221개 배치, QR 로 바로잡기
+  - [ ] 추정 위치로만 움직이기
 
 ### 알려진 문제
 
 - **처리량이 낮습니다.** PPS 작업이 600초에 4~7건입니다. P40 3대가 거의 쉬지 않고 움직여, P40 의 이동과 길 기다림이 병목입니다.
-- 로봇은 시뮬레이터가 알려 주는 정확한 위치를 씁니다. SLAM 이나 QR 로 위치를 찾는 기능은 아직 없습니다.
+- 로봇은 시뮬레이터가 알려 주는 정확한 위치를 씁니다. 엔코더와 QR 로 추정한 위치는 계산만 하고 아직 쓰지 않습니다.
 - 길이 정해져 있어, 앞에 장애물이 있으면 멈추고 돌아가지 못합니다.
 
 ## 실행
@@ -88,6 +91,7 @@ cd isaac
 | `tools/test_traffic.py` | P40 3대가 서로 막지 않는지 (600초). `--battery P40_01=29` 로 잔량을 정할 수 있음 | 통과 |
 | `tools/test_charge.py` | P40 과 RS6 가 충전하고 돌아오기 | 통과 |
 | `tools/test_qr.py` | 다니는 모든 길에 바닥 QR 이 있는지 | 통과 |
+| `tools/test_encoder.py` | 엔코더만 쓸 때와 QR 보정의 오차 | 측정용 |
 
 아래는 Isaac Sim 없이 `python3` 로 바로 실행합니다.
 
@@ -97,6 +101,7 @@ cd isaac
 | `tools/test_trips.py` | 가짜 로봇의 무작위 이동과 충전소 나눠 쓰기 | 통과 |
 | `tools/test_duty.py` | RS6 통로 이어받기 규칙 | 통과 |
 | `tools/test_battery.py` | 충전 규칙과 충전소 고르기 | 통과 |
+| `tools/test_localizer.py` | 엔코더 계산과 QR 보정 | 통과 |
 
 ## 폴더
 
