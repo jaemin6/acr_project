@@ -29,7 +29,7 @@ try:
         if not ctx.open_stage(str(usd)):
             raise RuntimeError(f"열지 못했습니다: {usd}")
         app.update()
-        exec(compile(script.read_text(encoding="utf-8"), str(script), "exec"), {"__name__": "__main__"})
+        exec(compile(script.read_text(encoding="utf-8"), str(script), "exec"), {"__name__": "__main__", "__file__": str(script)})
         if not ctx.save_stage():
             raise RuntimeError(f"저장하지 못했습니다: {usd}")
         print("[빌드] 저장:", usd)

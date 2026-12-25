@@ -4,7 +4,13 @@
 # 랙 칸 크기와 두 줄씩 붙는 배치는 인천4 2F 도면(24RACK)을 따르고,
 # 통로는 도면(1.03~1.39 m)보다 조금 넓혔다. 랙 높이와 작업 구역은 임시 값이다.
 import math
+import sys
+from pathlib import Path
+
 from pxr import PhysxSchema, Usd, UsdGeom, UsdPhysics, UsdShade, Gf, Sdf, Vt
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from acr.qr import QR, lay
 
 # ===== 규모 =====
 BAYS, AISLES = 10, 4              # 한 줄의 랙 칸 수, 통로 수 (랙 줄 수 = 통로 수 x 2)
@@ -23,6 +29,15 @@ BELT_L = 2.4                      # 컨베이어 길이
 STATIONS = [("IN_1", "inbound", 0.6), ("PPS_1", "pps", 4.0), ("PPS_2", "pps", 7.4)]
 CHARGER_FRONT_Y = -0.35           # P40 이 충전소 앞에서 방향을 돌리는 y. 북쪽에서 남쪽을 보고 들어간다
 CHARGERS = {"P40": [(-5.9, -2.6), (-7.1, -2.6)], "RS6": []}    # RS6 는 통로마다 하나씩 (AISLE_Y 뒤에서 채움)
+
+# ===== 바닥 QR: 로봇이 다니는 길. acr/mission.py, configs/robots.yaml 과 맞아야 한다 (tools/test_qr.py 로 확인) =====
+P40_LANES = (-2.15, -1.3)         # P40 이 남북으로 다니는 두 길
+P40_HOME = [(-3.0, -1.2), (-3.0, -2.1), (-3.0, -3.0)]
+DOCK_ENTRY = 1.3                  # 도크 앞에서 방향을 맞추는 거리
+SWAP_BAYS = 2                     # P40 이 들어가는 칸 수
+RS6_ROAD_X = 16.4                 # RS6 가 옆 통로로 넘어가는 길
+RS6_FORK_X = 0.18                 # RS6 중심에서 포크까지. 랙 자리보다 이만큼 서쪽에 선다
+QR_SIZE = 0.08
 
 # ===== 랙 좌표 (왼쪽 아래 모서리)와 통로 중심 =====
 PAIR = 2 * RACK_D + AISLE_W       # 통로 하나와 양옆 랙이 차지하는 폭
@@ -197,6 +212,42 @@ for kind, points in CHARGERS.items():
             prim.CreateAttribute("acr:front", Sdf.ValueTypeNames.Float2).Set(Gf.Vec2f(x, CHARGER_FRONT_Y))
             prim.CreateAttribute("acr:dock", Sdf.ValueTypeNames.Float2).Set(Gf.Vec2f(x, dock_y))
             box(root + "/pad", (0.6, 0.8, 0.004), (x, dock_y, 0.002), (0.1, 0.6, 0.3), collide=False)
+
+# 바닥 QR. 모양만 있고 충돌체는 없다. 무늬는 모두 같고, 번호와 위치는 속성으로 읽는다
+stops, lines = [], []
+slot_x = [b * RACK_W + RACK_W / 2 + c for b in range(BAYS) for c in centers]
+rows = [y for _, y in P40_HOME] + AISLE_Y + [y for _, _, y in STATIONS] + [CHARGER_FRONT_Y]
+stops += P40_HOME + [(x, y) for y in rows for x in P40_LANES]
+lines += [(p, (P40_LANES[1], p[1])) for p in P40_HOME]
+for _, _, y in STATIONS:
+    stops += [(DOCK_X, y), (DOCK_X + DOCK_ENTRY, y)]
+    lines.append(((DOCK_X, y), (P40_LANES[1], y)))
+for y in AISLE_Y:
+    side = AISLE_W / 2 + RACK_D / 2       # 통로 중심에서 랙 중심까지
+    for x in slot_x[:SWAP_BAYS * SLOTS]:
+        stops += [(x, y), (x, y - side), (x, y + side)]
+    stops += [(x - RS6_FORK_X, y) for x in slot_x] + [(RS6_ROAD_X, y)]
+    lines.append(((P40_LANES[0], y), (RS6_ROAD_X, y)))
+for kind, points in CHARGERS.items():
+    for k in range(len(points)):
+        prim = stage.GetPrimAtPath(f"/World/Zone/Chargers/{kind}_{k + 1}")
+        front, dock = (tuple(prim.GetAttribute("acr:" + n).Get()) for n in ("front", "dock"))
+        road = (P40_LANES[1], front[1]) if kind == "P40" else (RS6_ROAD_X, front[1])
+        stops += [dock, front]
+        lines += [(dock, front), (front, road)]
+lines += [((x, min(rows)), (x, max(rows))) for x in P40_LANES] + [((RS6_ROAD_X, AISLE_Y[0]), (RS6_ROAD_X, AISLE_Y[-1]))]
+codes = lay(stops, lines)
+inst = UsdGeom.PointInstancer.Define(stage, QR)
+UsdGeom.Xform.Define(stage, QR + "/Prototypes/code")
+box(QR + "/Prototypes/code/plate", (QR_SIZE, QR_SIZE, 0.001), (0, 0, 0), (1, 1, 1), collide=False)
+cell = QR_SIZE / 8
+for k, (i, j, w) in enumerate([(-2, -2, 2), (-2, 2, 2), (2, 2, 2), (0, 0, 1), (1, -2, 1), (2, -1, 1), (0, 2, 1), (-2, 0, 1)]):
+    box(f"{QR}/Prototypes/code/dot_{k}", (w * cell, w * cell, 0.001), (i * cell, j * cell, 0.001), (0, 0, 0), collide=False)
+inst.CreatePrototypesRel().SetTargets([Sdf.Path(QR + "/Prototypes/code")])
+inst.CreatePositionsAttr(Vt.Vec3fArray([Gf.Vec3f(x, y, 0.005) for x, y in codes]))      # 표지판과 충전 자리(4 mm)보다 위
+inst.CreateProtoIndicesAttr(Vt.IntArray([0] * len(codes)))
+inst.CreateIdsAttr(Vt.Int64Array(list(range(1, len(codes) + 1))))
+print(f"바닥 QR {len(codes)}개")
 
 print(f"구역 생성 완료: 랙 {len(RACKS)}개 ({BAYS}칸 x {AISLES * 2}줄 x {LEVELS}단), "
       f"통로 {[round(y, 3) for y in AISLE_Y]}, 작업 구역 {[n for n, _, _ in STATIONS]}")
