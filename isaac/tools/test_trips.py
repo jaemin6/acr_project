@@ -16,7 +16,10 @@ from unittest.mock import MagicMock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.modules.setdefault("pxr", MagicMock())        # 이 테스트는 USD 를 쓰지 않는다
 
-from acr.mission import Mission
+from acr.battery import URGENT, Battery
+from acr.charger import Charger
+from acr.duty import Duty
+from acr.mission import RS6_AHEAD, RS6_GAP, Mission
 from acr.traffic import Traffic
 
 DT, SPEED = 0.1, 0.8
@@ -28,7 +31,7 @@ IN_AISLE = [0.36, 1.09, 1.81, 2.54]
 
 class Bot:
     def __init__(self, name, pos):
-        self.name, self.pos = name, pos
+        self.name, self.pos, self.charged = name, pos, 0
 
     def pose2d(self):
         return (*self.pos, 0.0)
@@ -39,6 +42,13 @@ class Bot:
             self.pos = (self.pos[0] + (x - self.pos[0]) * s, self.pos[1] + (y - self.pos[1]) * s)
             yield
 
+    def line(self, x, y, yaw, vmax=None, safe=True):
+        yield from self.go(x, y)
+
+    def face(self, yaw):
+        for _ in range(20):
+            yield
+
 
 def world(starts):
     """starts: [(위치, 통로 번호 또는 None)]"""
@@ -47,7 +57,10 @@ def world(starts):
     m.traffic, m.inside = Traffic(), {}
     m.zone = dict.fromkeys(range(4))
     m.waiting = {k: [] for k in m.zone}
-    m.blocked, m.home, m.state = {}, {}, {}
+    m.blocked, m.home, m.state, m.battery = {}, {}, {}, {}
+    m.cfg = {"battery": dict(start=29.0, drain_move=0.05, drain_idle=0.01, charge=1.0, idle_low=60.0,
+                             idle_time=30.0, idle_max=1, urgent_low=30.0, urgent_full=50.0, stop_low=25.0)}
+    m.chargers = [Charger(f"P40_{i + 1}", "p40", (x, -0.35), (x, -2.125)) for i, x in enumerate((-5.9, -7.1))]
     bots = [Bot(f"P{i + 1}", p) for i, (p, _) in enumerate(starts)]
     for b, h, (p, k) in zip(bots, HOMES, starts):
         m.home[b.name] = h
@@ -58,12 +71,14 @@ def world(starts):
     return m, bots
 
 
-def run(m, bots, tasks, limit, others=()):
+def run(m, bots, tasks, limit, others=(), near=0.78):
     """모두 끝나면 걸린 시간, 200초 동안 아무도 못 움직이면 None. 두 로봇이 닿을 만큼 가까우면 오류"""
     before, moved = None, 0.0
     tasks = dict(zip([b.name for b in bots], tasks))
     while tasks:
         m.t += DT
+        for n, b in m.battery.items():
+            b.step(DT, m.state.get(n))
         now = [b.pos for b in bots]
         if now != before:
             before, moved = now, m.t
@@ -75,7 +90,7 @@ def run(m, bots, tasks, limit, others=()):
             if next(tasks[n], "끝") == "끝":
                 del tasks[n]
         for a, b in combinations(bots, 2):
-            if math.dist(a.pos, b.pos) < 0.78:
+            if math.dist(a.pos, b.pos) < near:
                 raise RuntimeError(f"{m.t:.1f}초에 {a.name} {a.pos} 와 {b.name} {b.pos} 가 너무 가깝습니다")
     return m.t
 
@@ -94,6 +109,12 @@ def busy(seed, trips):
 
     def p40(b):
         for _ in range(trips):
+            c = rng.random() < 0.25 and m.book_charger(b, "p40", URGENT)
+            if c:
+                b.charged += 1
+                yield from m.p40_charge(b, c)
+                m.battery[b.name].level = 29.0
+                continue
             if rng.random() < 0.5:
                 d = rng.choice([d for d in DOCKS if d not in goals.values()])
                 goals[b.name] = d
@@ -106,6 +127,9 @@ def busy(seed, trips):
                 yield
         yield from m.p40_trip(b, m.home[b.name])
 
+    for b in bots:
+        m.battery[b.name] = Battery(m.cfg["battery"])
+
     def rs6(k):
         r = Bot(f"RS6_{k + 1}", None)
         for _ in range(trips // 2):
@@ -117,6 +141,46 @@ def busy(seed, trips):
             m.exit(r, k)
 
     return run(m, bots, [p40(b) for b in bots], trips * 400, [rs6(k) for k in range(4)])
+
+
+class Rs6(Bot):
+    def line(self, x, y, yaw):
+        yield from self.go(x, y)
+
+    def face(self, yaw):
+        for _ in range(40):
+            yield
+
+
+def shift(seed, trips):
+    """RS6 3대가 통로 4개를 옮겨 다닌다. 모두 끝나면 True, 막히면 None"""
+    rng = random.Random(seed)
+    m, _ = world([])
+    m.road, m.duty = Traffic(RS6_GAP, RS6_AHEAD), Duty(AISLES)
+    bots = [Rs6(f"RS6_{k + 1}", (7.0, AISLES[k])) for k in range(3)]
+    fork = MagicMock(cmd={"lift": 0.0})
+    for k, b in enumerate(bots):
+        m.duty.take(b.name, k)
+
+    def work(b):
+        for _ in range(trips):
+            yield from b.go(rng.uniform(0.2, 14.0), b.pos[1])     # 통로 안 아무 데서나 일한다
+            for _ in range(rng.randint(0, 300)):
+                yield
+            free = [k for k, n in m.duty.owner.items() if n is None]
+            if free:
+                k = rng.choice(free)
+                old = m.duty.aisle(b.name)
+                m.duty.take(b.name, k)
+                yield from m.rs6_move(b, fork, k, 0.0, old)
+    return run(m, bots, [work(b) for b in bots], trips * 400, near=2.06)
+
+
+def trial_shift(seed, trips):
+    try:
+        return shift(seed, trips)
+    except RuntimeError as ex:
+        return str(ex)
 
 
 def trial(seed, trips):
@@ -143,4 +207,10 @@ if __name__ == "__main__":
     print(f"[테스트] 무작위 {args.seeds}회 x 3대 x {args.trips}번 이동: 완료 {len(times)}, 막힘 {len(stuck)} {stuck[:5]}, "
           f"너무 가까움 {len(near)} {near[:2]}, 평균 {sum(times) / max(1, len(times)):.0f}초 | "
           f"{'실패' if stuck or near else '통과'}")
+    with Pool(min(8, args.seeds)) as pool:
+        results = pool.starmap(trial_shift, [(s, args.trips) for s in range(args.seeds)])
+    bad = [f"seed {s}: {t or '막힘'}" for s, t in enumerate(results) if not isinstance(t, float)]
+    print(f"[테스트] RS6 3대가 통로 옮기기 {args.seeds}회: 완료 {args.seeds - len(bad)}, 문제 {len(bad)} {bad[:2]} | "
+          f"{'실패' if bad else '통과'}")
+    failed += bool(bad)
     sys.exit(1 if failed or stuck or near else 0)

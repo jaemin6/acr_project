@@ -26,7 +26,7 @@ Simulation and control system for an Autonomous Case-handling Robot (ACR) in aut
 ## 현재 구성
 
 - 랙 80개(5단), 통로 4개(폭 1.40 m), 보관 위치 640곳
-- 인바운드 1곳, PPS 2곳, 충전소(아직 모양만 있음)
+- 인바운드 1곳, PPS 2곳, 충전소 6곳(P40 2, RS6 4)
 - 토트 60 x 40 x 34 cm, 3~30 kg, 처음에 384개 배치
 - RS6 4대(통로마다 1대), P40 3대
 
@@ -36,10 +36,12 @@ Simulation and control system for an Autonomous Case-handling Robot (ACR) in aut
 - [x] 1단계: 랙에 토트 배치, 위치 번호
 - [x] 2단계: RS6 리프트와 포크
 - [x] 3단계: P40 과 RS6 를 잇는 물류 흐름 (각 1대)
-- [ ] 4단계: 여러 대 운영 (진행 중)
+- [x] 4단계: 여러 대 운영
   - [x] RS6 4대
   - [x] P40 3대: 길 예약, 선착순, 비켜 주기, 2차선
-  - [ ] 충전
+  - [x] RS6 가 통로를 옮겨 다니며 빈자리를 이어받기
+  - [x] 충전: 유휴 충전, 긴급 충전, 충전소 나눠 쓰기
+- [ ] 5단계: 위치 추정 (엔코더 + 바닥 QR)
 
 ### 알려진 문제
 
@@ -83,14 +85,17 @@ cd isaac
 | `tools/test_mission.py --flow inbound` | 입고 → 보관 | 통과 |
 | `tools/test_mission.py --flow ship` | 주문 → PPS → 출고 | 통과 |
 | `tools/test_mission.py --flow return` | 주문 → PPS → 랙 복귀 | 통과 |
-| `tools/test_traffic.py` | P40 3대가 서로 막지 않는지 (600초) | 통과 |
+| `tools/test_traffic.py` | P40 3대가 서로 막지 않는지 (600초). `--battery P40_01=29` 로 잔량을 정할 수 있음 | 통과 |
+| `tools/test_charge.py` | P40 과 RS6 가 충전하고 돌아오기 | 통과 |
 
-아래 두 개는 Isaac Sim 없이 `python3` 로 바로 실행합니다.
+아래는 Isaac Sim 없이 `python3` 로 바로 실행합니다.
 
 | 명령 (`python3` 뒤에 입력) | 확인하는 것 | 결과 |
 |---|---|---|
 | `tools/test_reserve.py` | 길 예약 규칙 | 통과 |
-| `tools/test_trips.py` | 가짜 로봇 3대의 무작위 이동 | 통과 |
+| `tools/test_trips.py` | 가짜 로봇의 무작위 이동과 충전소 나눠 쓰기 | 통과 |
+| `tools/test_duty.py` | RS6 통로 이어받기 규칙 | 통과 |
+| `tools/test_battery.py` | 충전 규칙과 충전소 고르기 | 통과 |
 
 ## 폴더
 

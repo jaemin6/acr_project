@@ -9,6 +9,8 @@ SETTINGS = dict(scan_hz=10.0, show_lidar=True, manual_acc=2.0, manual_status=Tru
 TOTES = dict(size=[0.60, 0.40, 0.34], mass=[3.0, 30.0], fill=0.6, fill_bottom=False, seed=1)
 FLOW = dict(enabled=True, inbound_every=60.0, inbound_max=1000, orders_after=0.0, orders_max=1000,
             work_sec=5.0, return_ratio=0.5)
+BATTERY = dict(enabled=False, start=100.0, drain_move=0.05, drain_idle=0.01, charge=0.10,
+               idle_low=60.0, idle_time=300.0, idle_max=1, urgent_low=30.0, urgent_full=50.0, stop_low=25.0)
 
 
 def load_config(path, root):
@@ -17,12 +19,22 @@ def load_config(path, root):
     cfg["settings"] = {**SETTINGS, **cfg["settings"]}
     cfg["totes"] = {**TOTES, **(cfg.get("totes") or {})}
     cfg["flow"] = {**FLOW, **(cfg.get("flow") or {})}
+    cfg["battery"] = {**BATTERY, **(cfg.get("battery") or {})}
     errors = []
     t = cfg["totes"]
     if len(t["size"]) != 3 or min(t["size"]) <= 0 or not 0 < t["mass"][0] <= t["mass"][1]:
         errors.append("totes: size 는 [깊이, 폭, 높이], mass 는 [최소, 최대] 이고 0보다 커야 합니다")
     if not 0 <= t["fill"] <= 1:
         errors.append("totes: fill 은 0~1 이어야 합니다")
+    b = cfg["battery"]
+    if not 0 < b["start"] <= 100 or not 0 < b["idle_low"] <= 100 or b["idle_time"] <= 0:
+        errors.append("battery: start 와 idle_low 는 0~100, idle_time 은 0보다 커야 합니다")
+    if not 0 < b["urgent_low"] < min(b["idle_low"], b["urgent_full"]) or b["urgent_full"] > 100:
+        errors.append("battery: urgent_low 는 idle_low 와 urgent_full 보다 작아야 합니다")
+    if not 0 < b["stop_low"] < b["urgent_low"]:
+        errors.append("battery: stop_low 는 0보다 크고 urgent_low 보다 작아야 합니다")
+    if min(b["drain_move"], b["drain_idle"]) < 0 or b["charge"] <= 0:
+        errors.append("battery: 소모 속도는 0 이상, charge 는 0보다 커야 합니다")
 
     def resolve(rel):
         full = root / rel
@@ -44,6 +56,9 @@ def load_config(path, root):
             errors.append(f"robots.{name}: 없는 종류 '{r.get('type')}'")
         if len(r.get("start") or []) != 3:
             errors.append(f"robots.{name}: start 는 [x, y, 방향] 이어야 합니다")
+        r["battery"] = r.get("battery") or {}
+        if set(r["battery"]) - set(BATTERY):
+            errors.append(f"robots.{name}: battery 에 없는 설정 {sorted(set(r['battery']) - set(BATTERY))}")
         r["route"] = [tuple(p) for p in r.get("route") or []]
         if any(len(p) != 2 for p in r["route"]):
             errors.append(f"robots.{name}: route 는 [[x, y], ...] 이어야 합니다")

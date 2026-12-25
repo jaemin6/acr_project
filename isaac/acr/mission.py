@@ -11,6 +11,9 @@ import random
 from collections import deque
 from dataclasses import dataclass
 
+from .battery import URGENT, Battery
+from .charger import find_chargers, find_free
+from .duty import Duty
 from .fork import Fork
 from .lifter import RAISE, Lifter
 from .station import find_stations
@@ -21,6 +24,10 @@ LANES = (-2.15, -1.3)  # P40 이 남북으로 다니는 두 길: 작업 구역 �
 DOCK_ENTRY = 1.3       # 도크 앞에서 방향을 맞추는 거리
 SWAP_BAYS = 2          # 교환 구역의 칸 수
 RS6_CLEAR_X = 4.2      # RS6 가 이보다 동쪽이면 교환 구역을 완전히 비운 것
+# RS6 가 옆 통로로 넘어가는 길. 통로 동쪽 끝에 선 RS6 와 충전 중인 RS6 양쪽에서 라이다 정지 거리(0.6)보다 멀다
+EAST_X = 16.4
+RS6_GAP, RS6_AHEAD = 2.1, 0.65     # 길 예약 간격: 두 대가 제자리에서 돌아도 닿지 않게 (회전 반경 1.03), 라이다 정지 거리 0.6
+AISLE_X = 7.0          # RS6 가 통로에 들어가 멈추는 위치
 TRAVEL_LIFT = 0.8      # RS6 가 멀리 움직일 때 포크 높이 상한 (m)
 
 
@@ -38,6 +45,7 @@ class Mission:
         self.slots = read_slots(env.stage, cfg["totes"])
         self.aisles = list(env.stage.GetPrimAtPath("/World/Zone").GetAttribute("acr:aisles").Get())
         self.stations = find_stations(env)
+        self.chargers = find_chargers(env)
         self.robots = robots
         self.tools = {n: (Fork if r.cfg["tool"] == "fork" else Lifter)(env, r.root) for n, r in robots.items()}
         self.initial = {str(p.GetPath()): p.GetAttribute("acr:slot").Get()
@@ -52,29 +60,36 @@ class Mission:
         for tote, slot in self.initial.items():
             self.where[slot] = tote
         self.busy = set()               # 작업 중인 토트
-        self.jobs = {n: deque() for n, r in self.robots.items() if r.cfg["tool"] == "fork"}
-        self.jobs["p40"] = deque()
+        self.p40_jobs = deque()
+        self.duty = Duty(self.aisles)   # RS6 가 맡은 통로와 통로마다 쌓인 일
         self.zone = dict.fromkeys(range(len(self.aisles)))      # 교환 구역 -> 쓰는 로봇
         self.waiting = {k: [] for k in self.zone}               # 교환 구역 -> 기다리는 순서
-        self.keeper = {}                # 통로 -> 맡은 RS6
+        self.served = set()             # RS6 가 일하는 통로
         self.traffic = Traffic()
+        self.road = Traffic(RS6_GAP, RS6_AHEAD)     # RS6 가 옆 통로로 넘어가는 동쪽 길
         self.inside = {}                # P40 -> 들어가 있는 통로
         self.blocked = {}               # 기다리는 P40 -> 길을 막고 있는 P40 들
         self.home = {}                  # P40 -> 대기 자리
-        self.state = {}                 # P40 -> 지금 하는 일
-        self.spent = {}                 # P40 -> {하는 일: 쓴 시간(초)}
+        self.state = {}                 # 로봇 -> 지금 하는 일
+        self.spent = {}                 # 로봇 -> {하는 일: 쓴 시간(초)}
+        self.battery = {}               # 로봇 -> 배터리. 충전 기능을 끄면 비어 있다
         self.count = dict(inbound=0, stored=0, orders=0, picked=0, shipped=0, returned=0)
+        for c in self.chargers:
+            c.user = None
         self.timers = []
         self.t = self.next_inbound = 0.0
         for n, r in self.robots.items():
+            self.state[n], self.spent[n] = "일 없음", {}
+            if self.cfg["battery"]["enabled"]:
+                self.battery[n] = Battery({**self.cfg["battery"], **r.battery})
             y = self.env.pose(r.base).ExtractTranslation()[1]
-            if n in self.jobs:
+            if r.cfg["tool"] == "fork":
                 k = min(self.zone, key=lambda i: abs(self.aisles[i] - y))
-                self.keeper[k] = n
+                self.duty.take(n, k)
+                self.served = set(self.zone)     # 주인 없는 통로도 다른 RS6 가 맡는다
                 r.run(self.rs6_loop(r, self.tools[n], k))
             else:
                 self.home[n] = r.pose2d()[:2]
-                self.state[n], self.spent[n] = "일 없음", {}
                 self.traffic.shrink(n, [self.home[n]])
                 r.run(self.p40_loop(r, self.tools[n]))
 
@@ -105,6 +120,8 @@ class Mission:
         self.t += dt
         for n, s in self.state.items():
             self.spent[n][s] = self.spent[n].get(s, 0.0) + dt
+            if n in self.battery:
+                self.battery[n].step(dt, s)
         for n, tool in self.tools.items():
             if self.robots[n].error:
                 tool.hold()
@@ -138,7 +155,7 @@ class Mission:
 
     def take_in(self, tote, station, then):
         """작업 구역의 토트를 랙 위 단까지 넣는 일을 만든다. 한가한 통로부터 보고, 자리가 없으면 False"""
-        for k in sorted(self.keeper, key=self.load):
+        for k in sorted(self.served, key=self.load):
             low = self.free_slot(k)
             high = low and self.free_slot(k, near=low)
             if high:
@@ -146,8 +163,7 @@ class Mission:
         else:
             return False
         self.where[low.id] = self.where[high.id] = "예약"
-        rs6 = self.keeper[self.aisle_of(low)]
-        self.jobs["p40"].append(Job(tote, station, low, lambda: self.jobs[rs6].append(Job(tote, low, high, then))))
+        self.p40_jobs.append(Job(tote, station, low, lambda: self.duty.jobs[k].append(Job(tote, low, high, then))))
         self.busy.add(tote)
         return True
 
@@ -181,7 +197,7 @@ class Mission:
     def order(self):
         ready = [(self.slots[i], t) for i, t in self.where.items()
                  if t != "예약" and t not in self.busy and self.slots[i].level > 1
-                 and self.aisle_of(self.slots[i]) in self.keeper]
+                 and self.aisle_of(self.slots[i]) in self.served]
         if not ready:
             return
         slot, tote = self.rng.choice(ready)
@@ -194,8 +210,8 @@ class Mission:
         self.busy.add(tote)
         self.add("orders")
         self.log(f"주문 {self.count['orders']}: {self.label(tote)} ({slot.id})")
-        self.jobs[self.keeper[self.aisle_of(slot)]].append(
-            Job(tote, slot, low, lambda: self.jobs["p40"].append(Job(tote, low, "pps", lambda: self.work(tote)))))
+        self.duty.jobs[self.aisle_of(slot)].append(
+            Job(tote, slot, low, lambda: self.p40_jobs.append(Job(tote, low, "pps", lambda: self.work(tote)))))
 
     def work(self, tote):
         """PPS 작업이 끝나면 토트를 내보내거나 랙으로 돌려보낸다"""
@@ -260,35 +276,88 @@ class Mission:
         if self.zone[k] == bot.name:
             self.zone[k] = None
 
+    # --- 충전
+    def book_charger(self, bot, kind, reason):
+        """쓸 수 있는 충전소를 잡아 돌려준다. 없으면 None"""
+        c = find_free(self.chargers, kind, reason, self.cfg["battery"]["idle_max"], bot.pose2d()[:2])
+        if c:
+            c.user, c.reason = bot.name, reason
+            self.log(f"{bot.name}: {reason} {c.name} 로 ({self.battery[bot.name].level:.0f}%)")
+        return c
+
+    def can_work(self, bot, kind):
+        """새 일을 받아도 되는지. 충전소가 모두 찼으면 조금 더 일한다"""
+        battery = self.battery.get(bot.name)
+        free = find_free(self.chargers, kind, URGENT, 0, bot.pose2d()[:2]) is not None
+        return battery is None or battery.can_work(free)
+
+    def fill(self, bot, c):
+        """충전소에 선 채로 충전이 끝날 때까지 기다린다"""
+        battery, t0 = self.battery[bot.name], self.t
+        self.state[bot.name] = "충전"
+        while not battery.done(c.reason, self.t - t0):
+            yield
+        self.state[bot.name] = "이동"
+        self.log(f"{bot.name}: 충전 끝 ({battery.level:.0f}%, {self.t - t0:.0f}초)")
+
     # --- P40
     def p40_loop(self, bot, lift):
-        resting = True
+        battery = self.battery.get(bot.name)
         while True:
-            job = self.next_p40()
+            job = self.next_p40() if self.can_work(bot, "p40") else None
             if job is None:
-                if not resting:      # 할 일이 없으면 대기 자리로
+                reason = battery and battery.need(idle=True)
+                charger = reason and self.book_charger(bot, "p40", reason)
+                if charger:
+                    yield from self.p40_charge(bot, charger)
+                    continue
+                if math.dist(bot.pose2d()[:2], self.home[bot.name]) > 0.3:      # 할 일이 없으면 대기 자리로
                     yield from self.p40_trip(bot, self.home[bot.name])
-                    resting = True
                 self.state[bot.name] = "일 없음"
                 yield
                 continue
-            resting = False
             self.log(f"{bot.name}: {self.label(job.tote)} {self.label(job.src)} -> {self.label(job.dst)}")
-            yield from self.p40_visit(bot, lift, job.src, job.tote, True)
+            if not (yield from self.p40_visit(bot, lift, job.src, job.tote, True)):
+                self.give_back(bot, job)
+                continue
             self.leave(job.tote, job.src)
             yield from self.p40_visit(bot, lift, job.dst, job.tote, False)
             self.settle(job.tote, job.dst)
             job.then()
 
+    def give_back(self, bot, job):
+        """토트를 들기 전에 충전하러 가야 하면 일을 대기열 맨 앞에 돌려준다"""
+        self.log(f"{bot.name}: {self.label(job.tote)} 일을 돌려줌 ({self.battery[bot.name].level:.0f}%)")
+        if getattr(job.dst, "kind", "") == "pps":
+            job.dst.reserved, job.dst = False, "pps"
+        self.p40_jobs.appendleft(job)
+
+    def p40_charge(self, bot, c):
+        """잡아 둔 충전소 c 로 가서 충전하고, 충전소 앞까지 나온다"""
+        south = -math.pi / 2
+        yield from self.p40_trip(bot, c.front)
+        yield from bot.face(south)
+        yield from bot.line(*c.dock, south, 0.3, safe=False)
+        self.traffic.shrink(bot.name, [c.dock])
+        yield from self.fill(bot, c)
+        # 충전하는 동안 앞길을 비워 두었으므로 나올 때 다시 예약한다
+        while not self.traffic.reserve(bot.name, [c.dock, c.front]):
+            self.state[bot.name] = "길 기다림"
+            yield
+        self.state[bot.name] = "이동"
+        yield from bot.line(*c.front, south, 0.3, safe=False)       # 뒤쪽 컨베이어가 가까워 라이다가 멈춘다
+        self.traffic.shrink(bot.name, [c.front])
+        c.user = None
+
     def next_p40(self):
         """맨 앞부터 보되, PPS 로 갈 일은 빈 PPS 가 있을 때만 시작한다"""
-        for job in self.jobs["p40"]:
+        for job in self.p40_jobs:
             if job.dst == "pps":
                 free = next((s for s in self.stations if s.kind == "pps" and s.free), None)
                 if free is None:
                     continue
                 free.reserved, job.dst = True, free
-            self.jobs["p40"].remove(job)
+            self.p40_jobs.remove(job)
             return job
         return None
 
@@ -351,7 +420,8 @@ class Mission:
         self.traffic.shrink(bot.name, [path[-1]])
 
     def p40_visit(self, bot, lift, place, tote, take):
-        """토트 밑으로 들어가 들거나 내린 뒤 후진해 나온다. 다음 길을 받을 때까지 그 앞에서 기다린다"""
+        """토트 밑으로 들어가 들거나 내린 뒤 후진해 나온다. 다음 길을 받을 때까지 그 앞에서 기다린다.
+        들기 전에 충전하러 가야 하면 들지 않고 False"""
         if hasattr(place, "id"):
             (x, y, z), k = place.pos, self.aisle_of(place)
             out = (x, self.aisles[k])
@@ -360,6 +430,8 @@ class Mission:
             (x, y, z), k = place.dock, None
             out, yaw = (x + DOCK_ENTRY, y), math.pi
         yield from self.p40_trip(bot, out, k)
+        if take and not self.can_work(bot, "p40"):
+            return False
         self.state[bot.name] = "싣고 내리기"
         yield from bot.face(yaw)
         yield from bot.line(x, y, yaw, 0.4, safe=False)
@@ -369,6 +441,7 @@ class Mission:
         else:
             yield from lift.raise_to(0.0)
         yield from bot.line(*out, yaw, 0.4, safe=False)
+        return True
 
     # --- RS6
     def rs6_loop(self, bot, fork, k):
@@ -376,12 +449,42 @@ class Mission:
         yaw = 0.0 if math.cos(home[2]) > 0 else math.pi     # 통로에서는 돌 수 없어 방향을 유지한다
         axis = self.env.pose(bot.root + "/fork_rotate") * self.env.pose(bot.base).GetInverse()
         self.fork_x = axis.ExtractTranslation()[0]
-        queue = self.jobs[bot.name]
         while True:
+            queue = self.duty.jobs[k]
+            to = None if queue else self.duty.pick(bot.name, bot.pose2d()[1])
+            battery = self.battery.get(bot.name)
+            if battery:
+                kind = battery.need(idle=not queue and to is None)
+                charger = kind and self.book_charger(bot, "rs6", kind)
+                if charger:
+                    self.state[bot.name] = "이동"
+                    yield from self.rs6_clear(bot, fork, k, yaw)
+                    yield from self.rs6_charge(bot, fork, yaw, charger, k)
+                    while (k := self.duty.pick(bot.name, bot.pose2d()[1])) is None:
+                        yield                            # 맡을 통로가 날 때까지 충전소에 있는다
+                    self.log(f"{bot.name}: 충전소에서 {k + 1}번 통로로")
+                    self.duty.take(bot.name, k)
+                    yield from self.rs6_move(bot, fork, k, yaw)
+                    continue
+                if not self.can_work(bot, "rs6"):           # 충전소가 날 때까지 일을 받지 않는다
+                    yield from self.rs6_clear(bot, fork, k, yaw)
+                    self.state[bot.name] = "일 없음"
+                    yield
+                    continue
             if not queue:
+                if to is not None:
+                    self.log(f"{bot.name}: {k + 1}번 통로에서 {to + 1}번 통로로")
+                    self.duty.take(bot.name, to)
+                    self.state[bot.name] = "이동"
+                    yield from self.rs6_clear(bot, fork, k, yaw)
+                    yield from self.rs6_move(bot, fork, to, yaw, k)
+                    k = to
+                    continue
                 yield from self.rs6_clear(bot, fork, k, yaw)
+                self.state[bot.name] = "일 없음"
                 yield
                 continue
+            self.state[bot.name] = "일하는 중"
             job = queue.popleft()
             self.log(f"{bot.name}: {self.label(job.tote)} {self.label(job.src)} -> {self.label(job.dst)}")
             yield from self.rs6_goto(bot, fork, k, yaw, tuple(self.env.pose(job.tote).ExtractTranslation()))
@@ -415,3 +518,41 @@ class Mission:
         if self.zone[k] == bot.name:
             yield from bot.line(RS6_CLEAR_X + 0.1, self.aisles[k], yaw)
             self.exit(bot, k)
+
+    def rs6_move(self, bot, fork, k, yaw, old=None):
+        """통로 k 로 옮겨 간다: 동쪽 길로 나와서 옆으로 간 뒤 다시 통로로 들어간다. old 는 지금 있는 통로"""
+        y = self.aisles[k]
+        charger = next((c for c in self.chargers if c.user == bot.name), None)
+        yield from self.rs6_road(bot, fork, y, AISLE_X, yaw, old, charger)
+        self.road.leave(bot.name)
+
+    def rs6_road(self, bot, fork, y, x_end, yaw, old, charger=None):
+        """동쪽 길로 나와 y 줄로 옮긴 뒤 x_end 까지 간다. 길을 예약하고, 나온 통로나 충전소는 내놓는다"""
+        if fork.cmd["lift"] > TRAVEL_LIFT:
+            yield from fork.move(lift=TRAVEL_LIFT)
+        x, y0, _ = bot.pose2d()
+        path = [(x, y0), (EAST_X, y0), (EAST_X, y), (x_end, y)]
+        self.road.shrink(bot.name, path[:1])
+        while not self.road.reserve(bot.name, path):
+            yield
+
+        def aside():
+            yield from bot.go(EAST_X, y)
+            yield from bot.face(yaw)
+        # 통로에서는 방향을 유지한 채 앞뒤로만 움직인다
+        for i, leg in enumerate((bot.line(EAST_X, y0, yaw), aside(), bot.line(x_end, y, yaw)), 1):
+            for _ in leg:
+                self.road.shrink(bot.name, [bot.pose2d()[:2]] + path[i:])
+                yield
+            if i == 1:                                   # 완전히 나온 뒤에 내놓는다
+                if old is not None:
+                    self.duty.leave(bot.name, old)
+                if charger:
+                    charger.user = None
+
+    def rs6_charge(self, bot, fork, yaw, c, old=None):
+        """잡아 둔 충전소 c 로 가서 충전한다. old 는 지금 있는 통로. 나올 때는 rs6_move 를 쓴다"""
+        yield from self.rs6_road(bot, fork, c.dock[1], c.front[0], yaw, old)
+        yield from bot.line(*c.dock, yaw, 0.3, safe=False)
+        self.road.leave(bot.name)
+        yield from self.fill(bot, c)
