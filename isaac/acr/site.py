@@ -38,3 +38,20 @@ def rows(steps, aisles):
 def codes(xs, ys):
     """QR 위치. 선은 xs 와 ys 를 따라 그으므로 QR 은 항상 선이 만나는 곳에 있다"""
     return [(x, y) for y in ys for x in xs]
+
+
+# ===== 랙: 통로 양옆에 한 줄씩. x 는 기둥 중심, 깊이는 통로 중심에서 잰 거리 =====
+AISLE_W = 1.15
+RACK_D = 1.335                                   # 앞뒤로 토트 2개
+POSTS_X = tuple(round(6.207 + x, 3) for x in accumulate((2.21, 2.21, 1.37, 2.21, 2.21), initial=0.0))
+TOTE_PITCH, TOTE_ROWS = 0.42, (0.30, 0.90)       # 위 단: 토트 옆 간격, 통로 쪽 랙 앞면에서 토트 중심까지
+LOW_PITCH, LOW_ROW = 0.50, 0.38                  # 맨 아래 단: 앞줄만 있고 P40 이 밑으로 들어간다
+POST = 0.09
+
+
+def bay_slots(i, low=False):
+    """i 번째 랙 칸에 놓는 토트 중심의 x"""
+    a, b = POSTS_X[i], POSTS_X[i + 1]
+    pitch = LOW_PITCH if low else TOTE_PITCH
+    n = int((b - a - POST - 0.40) / pitch + 1e-6) + 1
+    return [round((a + b) / 2 + (k - (n - 1) / 2) * pitch, 3) for k in range(n)]
