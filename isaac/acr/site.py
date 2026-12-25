@@ -13,6 +13,7 @@ CONFIG = Path(__file__).resolve().parent.parent / "configs" / "map.yaml"
 PITCH = 3.82                                     # 통로 중심 사이의 거리
 WEST_X = tuple(round(x, 3) for x in accumulate((0.8, 0.964, 0.8, 0.8, 0.8, 0.8, 0.8), initial=0.0))   # 작업대 쪽 QR
 WEST_ROWS = (0.0, 0.84, 1.56, 2.26, 2.98)        # 통로 중심에서 다음 통로 중심까지의 QR 줄
+EAST_X = 16.775                                  # 랙 동쪽 세로길의 첫 QR
 EAST_DX = (0.0, 0.585, 1.17)                     # 랙 사이 세로길의 QR
 EAST_ROWS = (0.0, 0.955, 1.56, 2.26, 2.865)
 
@@ -38,6 +39,16 @@ def rows(steps, aisles):
 def codes(xs, ys):
     """QR 위치. 선은 xs 와 ys 를 따라 그으므로 QR 은 항상 선이 만나는 곳에 있다"""
     return [(x, y) for y in ys for x in xs]
+
+
+# 건물 기둥 (중심). 위치는 도면에서 QR 이 빠진 자리로 정했고, 크기는 도면의 다른 기둥에서 쟀다. 통로 4개 범위만 있다
+PILLARS = [(1.764, 9.19)]
+PILLAR_SIZE = (0.874, 1.513)
+
+
+def free(p):
+    """기둥에 가리지 않는 자리인지"""
+    return all(abs(p[0] - x) > PILLAR_SIZE[0] / 2 or abs(p[1] - y) > PILLAR_SIZE[1] / 2 for x, y in PILLARS)
 
 
 # ===== 랙: 통로 양옆에 한 줄씩. x 는 기둥 중심, 깊이는 통로 중심에서 잰 거리 =====

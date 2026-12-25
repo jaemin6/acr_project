@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from acr.site import AISLE_W, EAST_ROWS, PITCH, RACK_D, WEST_ROWS, WEST_X, aisle_y, bay_slots, codes, load, rows
+from acr.site import AISLE_W, EAST_ROWS, PITCH, RACK_D, WEST_ROWS, WEST_X, aisle_y, bay_slots, codes, free, load, rows
 
 ok = True
 
@@ -26,6 +26,8 @@ check("도면 간격 반복", gaps == [0.84, 0.72, 0.70, 0.72, 0.84] * 2, gaps[:
 east = [round(b - a, 3) for a, b in zip(rows(EAST_ROWS, 2), rows(EAST_ROWS, 2)[1:])]
 check("세로길 간격", east == [0.955, 0.605, 0.70, 0.605, 0.955], east)
 check("QR 수", len(set(codes(WEST_X, rows(WEST_ROWS, n)))) == len(WEST_X) * len(rows(WEST_ROWS, n)))
+gone = [p for p in codes(WEST_X, rows(WEST_ROWS, 4)) if not free(p)]
+check("기둥 자리의 QR 은 뺌", gone == [(1.764, 8.48), (1.764, 9.2), (1.764, 9.9)], gone)
 # 도면의 네 번째 랙 칸에서 잰 토트 중심
 check("위 단 토트 자리", bay_slots(3) == [12.262, 12.682, 13.102, 13.522, 13.942], bay_slots(3))
 check("맨 아래 단 토트 자리", bay_slots(3, low=True) == [12.352, 12.852, 13.352, 13.852], bay_slots(3, low=True))
