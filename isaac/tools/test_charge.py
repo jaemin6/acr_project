@@ -73,7 +73,7 @@ def main():
             failed.append(label)
 
     ok, sec, err = run("충전", 150.0, (a, m.rs6_charge(a, m.tools[A], 0.0, m.book_charger(a, "rs6", URGENT), 0)))
-    x, y, yaw = a.pose2d()
+    x, y, yaw = a.true_pose()
     c = next((c for c in m.chargers if c.user == A), None)
     off = math.dist((x, y), c.dock) if c else math.inf
     check("충전소에서 충전", ok and off < 0.02 and m.battery[A].level >= 49.9,   # 끝난 직후 조금 줄어든다
@@ -85,7 +85,7 @@ def main():
         yield from m.p40_trip(r, m.home[r.name])
     ok, sec, err = run("P40", 200.0, *[(r, round_trip(r)) for r in p40])
     check("P40 두 대가 충전하고 돌아오기", ok, f"{err}{sec:.0f}초, " + ", ".join(
-        "{} ({:.2f}, {:.2f}) {:.0f}% 뒤 {:.2f} m {}".format(r.name, *r.pose2d()[:2], m.battery[r.name].level, *r.back)
+        "{} ({:.2f}, {:.2f}) {:.0f}% 뒤 {:.2f} m {}".format(r.name, *r.true_pose()[:2], m.battery[r.name].level, *r.back)
         for r in p40))
 
     if not failed:
@@ -95,11 +95,11 @@ def main():
             yield from b.line(LAST_X, m.aisles[0], 0.0)
         ok, sec, err = run("이어받기", 150.0, (b, take_over()))
         check("충전 중에 이어받기", ok and m.duty.owner[0] == B and m.duty.owner[1] is None,
-              f"{err}{sec:.0f}초, {B} x {b.pose2d()[0]:.2f}")
+              f"{err}{sec:.0f}초, {B} x {b.true_pose()[0]:.2f}")
     if not failed:
         m.duty.take(A, 1)
         ok, sec, err = run("나오기", 150.0, (a, m.rs6_move(a, m.tools[A], 1, 0.0)))
-        x, y, _ = a.pose2d()
+        x, y, _ = a.true_pose()
         check("나와서 빈 통로로", ok and abs(y - m.aisles[1]) < 0.02 and all(c.user is None for c in m.chargers),
               f"{err}{sec:.0f}초, 위치 ({x:.2f}, {y:.2f}), 앞 {a.front[0]:.2f} 뒤 {a.back[0]:.2f} m, "
               f"충전소 {[c.user for c in m.chargers]}")

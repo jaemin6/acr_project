@@ -2,6 +2,7 @@
 settings:
   map: assets/env/warehouse_map.usd
   scan_hz: 10.0          # 라이다 주기
+  pose: "true"           # 로봇이 쓰는 위치. "estimated": 엔코더와 QR 로 추정, "true": 시뮬레이터의 정확한 위치 (비교용)
   # 바닥 QR 읽기. 오차는 실제 사양이 아니라 가정한 값
   qr_hz: 30.0            # 1초에 읽는 횟수
   qr_pos_sd: 0.001       # 위치 오차 (표준편차, m)

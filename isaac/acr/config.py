@@ -5,7 +5,7 @@ import yaml
 
 TYPE_KEYS = ("usd", "prim", "tool", "track", "wheel_r", "half_w", "front", "back",
              "vmax", "wmax", "acc", "dec", "stop", "slow")
-SETTINGS = dict(scan_hz=10.0, qr_hz=30.0, qr_pos_sd=0.001, qr_yaw_sd=0.2, show_lidar=True, manual_acc=2.0, manual_status=True)
+SETTINGS = dict(pose="true", scan_hz=10.0, qr_hz=30.0, qr_pos_sd=0.001, qr_yaw_sd=0.2, show_lidar=True, manual_acc=2.0, manual_status=True)
 TOTES = dict(size=[0.60, 0.40, 0.34], mass=[3.0, 30.0], fill=0.6, fill_bottom=False, seed=1)
 FLOW = dict(enabled=True, inbound_every=60.0, inbound_max=1000, orders_after=0.0, orders_max=1000,
             work_sec=5.0, return_ratio=0.5)
@@ -21,6 +21,8 @@ def load_config(path, root):
     cfg["flow"] = {**FLOW, **(cfg.get("flow") or {})}
     cfg["battery"] = {**BATTERY, **(cfg.get("battery") or {})}
     errors = []
+    if cfg["settings"]["pose"] not in ("true", "estimated"):
+        errors.append("settings: pose 는 \"true\" 또는 \"estimated\" 여야 합니다")
     t = cfg["totes"]
     if len(t["size"]) != 3 or min(t["size"]) <= 0 or not 0 < t["mass"][0] <= t["mass"][1]:
         errors.append("totes: size 는 [깊이, 폭, 높이], mass 는 [최소, 최대] 이고 0보다 커야 합니다")

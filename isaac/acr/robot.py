@@ -26,6 +26,7 @@ class Robot:
         self.env, self.name, self.cfg = env, name, rtype
         self.scan_dt = 1.0 / settings["scan_hz"]
         self.manual_acc = settings["manual_acc"]
+        self.estimated = settings["pose"] == "estimated"
         self.qr_dt, self.qr_sd = 1.0 / settings["qr_hz"], (settings["qr_pos_sd"], math.radians(settings["qr_yaw_sd"]))
         self.qr = Reader(find_qr(env.stage), *self.qr_sd, seed=name)
         self.root = "/World/" + name
@@ -113,6 +114,13 @@ class Robot:
 
     # --- 속도 명령
     def pose2d(self):
+        """로봇이 알고 있는 자기 위치. 움직일 때는 이것만 쓴다"""
+        if self.estimated and self.loc:
+            return self.loc.x, self.loc.y, self.loc.yaw
+        return self.true_pose()
+
+    def true_pose(self):
+        """시뮬레이터의 실제 위치. 센서를 흉내 내거나 채점할 때만 쓴다"""
         m = self.env.pose(self.base)
         p = m.ExtractTranslation()
         x = m.TransformDir(Gf.Vec3d(1, 0, 0))
@@ -122,7 +130,7 @@ class Robot:
         """바퀴가 돈 만큼 추정 위치를 옮긴다. 출발 위치만 시뮬레이터에서 받는다"""
         now = [self.env.wheel_angle(self.root, side) for side in ("left", "right")]
         if self.loc is None:
-            self.loc = Localizer(self.cfg["track"], self.cfg["wheel_r"], self.pose2d())
+            self.loc = Localizer(self.cfg["track"], self.cfg["wheel_r"], self.true_pose())
         else:
             self.loc.step(*(wrap(a - b) for a, b in zip(now, self.wheels)))
         self.wheels = now
@@ -233,7 +241,7 @@ class Robot:
         self.read_encoder()
         if t >= self.next_qr:
             self.next_qr = t + self.qr_dt
-            seen = self.qr.read(self.pose2d())
+            seen = self.qr.read(self.true_pose())
             if seen:
                 self.loc.correct(seen, *self.qr_sd)
         if t >= self.next_scan:
@@ -256,7 +264,7 @@ class Robot:
 
     def check_stuck(self, dt):
         """속도를 줬는데 3초 동안 2 cm 도 못 움직이면 경고"""
-        x, y, _ = self.pose2d()
+        x, y, _ = self.true_pose()
         if (abs(self.v) <= 0.2 or self.last_pos is None
                 or math.hypot(x - self.last_pos[0], y - self.last_pos[1]) >= 0.02):
             self.stuck_t, self.last_pos = 0.0, (x, y)

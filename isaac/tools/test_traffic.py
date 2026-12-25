@@ -52,7 +52,7 @@ def main():
     ctl = Controller(env, cfg)
     m = ctl.mission
     p40 = {n: r for n, r in ctl.robots.items() if r.cfg["tool"] == "lifter"}
-    home = {n: r.pose2d()[:2] for n, r in p40.items()}
+    home = {n: r.true_pose()[:2] for n, r in p40.items()}
     last = dict(home)                      # 마지막으로 움직였다고 본 위치
     since = dict.fromkeys(p40, 0.0)        # 그때의 시각
     longest = dict.fromkeys(p40, 0.0)      # 가장 오래 서 있던 시간
@@ -61,7 +61,7 @@ def main():
     while m.t < args.time and not stuck and not errors:
         app.update()
         ctl.update()
-        pos = {n: r.pose2d()[:2] for n, r in p40.items()}
+        pos = {n: r.true_pose()[:2] for n, r in p40.items()}
         for n, p in pos.items():
             if math.dist(p, last[n]) > 0.05 or math.dist(p, home[n]) < 0.3 or m.state[n] == "충전":
                 last[n], since[n] = p, m.t
@@ -76,7 +76,7 @@ def main():
     print("[테스트] 통로 담당:", {k + 1: n for k, n in m.duty.owner.items()},
           "쌓인 일:", {k + 1: len(j) for k, j in m.duty.jobs.items()})
     for n, r in p40.items():
-        x, y, yaw = r.pose2d()
+        x, y, yaw = r.true_pose()
         print(f"[테스트] {n}: ({x:.2f}, {y:.2f}, {math.degrees(yaw):.0f}도), 가장 오래 멈춘 시간 {longest[n]:.0f}초, "
               f"앞 {r.front[0]:.2f} m {r.front[1]}")
     if m.battery:

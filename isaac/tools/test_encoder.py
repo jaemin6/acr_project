@@ -33,7 +33,7 @@ LIMIT = 600.0       # 제한 시간 (시뮬레이션 초)
 
 def show(r, label, dist):
     """실제 위치에서 본 추정 위치의 오차: 앞뒤, 옆, 방향"""
-    x, y, yaw = r.pose2d()
+    x, y, yaw = r.true_pose()
     text = []
     for name, loc in (("엔코더만", r.odo), ("QR 보정", r.loc)):
         dx, dy = loc.x - x, loc.y - y
@@ -46,7 +46,7 @@ def show(r, label, dist):
 def watch(r):
     """QR 로 바로잡지 않는 위치를 따로 계산하고, QR 보정의 가장 큰 오차를 적는다"""
     now = [r.env.wheel_angle(r.root, side) for side in ("left", "right")]
-    x, y, yaw = r.pose2d()
+    x, y, yaw = r.true_pose()
     if r.odo is None:
         r.odo = Localizer(r.cfg["track"], r.cfg["wheel_r"], (x, y, yaw))
     else:
