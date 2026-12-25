@@ -4,6 +4,7 @@ import math
 from pxr import Gf
 
 from .axes import TaskError
+from .localizer import Localizer
 
 SIDE_MARGIN = 0.05
 WP_TOL = 0.15          # 목표에 도착했다고 보는 거리
@@ -42,6 +43,7 @@ class Robot:
         self.blocked_t = self.stuck_t = 0.0
         self.stuck_warned = False
         self.last_pos = None
+        self.loc, self.wheels = None, None     # 엔코더로 계산한 위치, 지난번 바퀴 각도
         self.keys.clear()
         self.task, self.error = None, None
         self.cmd, self.safe = (0.0, 0.0), True
@@ -112,6 +114,15 @@ class Robot:
         p = m.ExtractTranslation()
         x = m.TransformDir(Gf.Vec3d(1, 0, 0))
         return p[0], p[1], math.atan2(x[1], x[0])
+
+    def read_encoder(self):
+        """바퀴가 돈 만큼 추정 위치를 옮긴다. 출발 위치만 시뮬레이터에서 받는다"""
+        now = [self.env.wheel_angle(self.root, side) for side in ("left", "right")]
+        if self.loc is None:
+            self.loc = Localizer(self.cfg["track"], self.cfg["wheel_r"], self.pose2d())
+        else:
+            self.loc.step(*(wrap(a - b) for a, b in zip(now, self.wheels)))
+        self.wheels = now
 
     def auto_cmd(self):
         c = self.cfg
@@ -216,6 +227,7 @@ class Robot:
     # --- 매 프레임
     def step(self, dt, t):
         c = self.cfg
+        self.read_encoder()
         if t >= self.next_scan:
             self.scan()
             self.next_scan = t + self.scan_dt
