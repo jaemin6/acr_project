@@ -51,7 +51,7 @@ class Robot:
         self.loc, self.wheels = None, None     # 엔코더와 QR 로 계산한 위치, 지난번 바퀴 각도
         self.keys.clear()
         self.task, self.error = None, None
-        self.cmd, self.safe = (0.0, 0.0), True
+        self.cmd, self.safe, self.limit = (0.0, 0.0), True, None
         self.restart()
 
     def restart(self):
@@ -163,7 +163,7 @@ class Robot:
         self.task, self.error, self.mode = task, None, "task"
 
     def task_cmd(self):
-        self.cmd, self.safe = (0.0, 0.0), True
+        self.cmd, self.safe, self.limit = (0.0, 0.0), True, None
         if self.task:
             try:
                 next(self.task)
@@ -220,6 +220,8 @@ class Robot:
         """진행 방향 장애물에 따라 감속하거나 정지"""
         c = self.cfg
         clear, obj = self.front if v > 0 else self.back
+        if self.limit is not None and clear > self.limit + 0.05:
+            return v                             # 이번에 멈출 자리보다 뒤에 있는 물체
         if v == 0 or clear > c["stop"]:
             self.blocked_t = 0.0
             self.msgs.pop("safety", None)
