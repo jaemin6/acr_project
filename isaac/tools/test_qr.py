@@ -84,7 +84,7 @@ def mission(stage, cfg):
     m.duty, m.traffic, m.road = Duty(m.aisles), Traffic(), Traffic(RS6_GAP, RS6_AHEAD)
     m.zone = dict.fromkeys(range(len(m.aisles)))
     m.waiting = {k: [] for k in m.zone}
-    m.served, m.inside, m.blocked, m.home, m.state, m.battery, m.t = set(), {}, {}, {}, {}, {}, 0.0
+    m.served, m.inside, m.blocked, m.queue, m.home, m.state, m.battery, m.t = set(), {}, {}, {}, {}, {}, {}, 0.0
     m.fill = nothing
     m.log = lambda text: None
     return m
