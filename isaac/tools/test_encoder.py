@@ -1,7 +1,7 @@
-"""엔코더만으로 계산한 위치가 실제 위치와 얼마나 벌어지는지 잰다.
+"""추정 위치가 실제 위치와 얼마나 벌어지는지, 엔코더만 쓸 때와 QR 로 바로잡을 때를 함께 잰다.
 
 실행:  <Isaac Sim 폴더>/python.sh tools/test_encoder.py
-P40 과 RS6 가 넓은 통로에서 직진, 제자리 회전, 왕복을 한다. 로봇은 실제 위치로 움직이고, 추정 위치는 재기만 한다.
+P40 과 RS6 가 QR 이 있는 넓은 길에서 직진, 제자리 회전, 왕복을 한다. 로봇은 실제 위치로 움직이고, 추정 위치는 재기만 한다.
 종료 코드: 0 = 끝까지 측정함, 1 = 움직이지 못함
 """
 import os
@@ -20,11 +20,12 @@ sys.path.insert(0, str(ROOT))
 
 from acr.config import load_config
 from acr.controller import Controller
+from acr.localizer import Localizer
 from acr.robot import wrap
 from acr.scene import build_scene
 from acr.sim import IsaacEnv
 
-LANES = {"p40": (-1.6, -2.0, 8.0), "rs6": (16.8, 1.0, 8.0)}     # x, 남쪽 끝 y, 북쪽 끝 y
+LANES = {"p40": (-1.3, -2.1, 9.142), "rs6": (16.4, 1.306, 9.142)}     # x, 남쪽 끝 y, 북쪽 끝 y. 도는 자리인 양 끝에 QR 이 있다
 TRIPS = 5           # 왕복 횟수
 LIMIT = 600.0       # 제한 시간 (시뮬레이션 초)
 
@@ -32,10 +33,28 @@ LIMIT = 600.0       # 제한 시간 (시뮬레이션 초)
 def show(r, label, dist):
     """실제 위치에서 본 추정 위치의 오차: 앞뒤, 옆, 방향"""
     x, y, yaw = r.pose2d()
-    dx, dy = r.loc.x - x, r.loc.y - y
-    fwd, side = dx * math.cos(yaw) + dy * math.sin(yaw), -dx * math.sin(yaw) + dy * math.cos(yaw)
-    print(f"[측정] {r.name} {label} (누적 {dist:.0f} m): 거리 오차 {math.hypot(dx, dy) * 1000:.1f} mm "
-          f"(앞뒤 {fwd * 1000:+.1f}, 옆 {side * 1000:+.1f}), 방향 오차 {math.degrees(wrap(r.loc.yaw - yaw)):+.3f}도", flush=True)
+    text = []
+    for name, loc in (("엔코더만", r.odo), ("QR 보정", r.loc)):
+        dx, dy = loc.x - x, loc.y - y
+        fwd, side = dx * math.cos(yaw) + dy * math.sin(yaw), -dx * math.sin(yaw) + dy * math.cos(yaw)
+        text.append(f"{name} {math.hypot(dx, dy) * 1000:.1f} mm (앞뒤 {fwd * 1000:+.1f}, 옆 {side * 1000:+.1f}) "
+                    f"{math.degrees(wrap(loc.yaw - yaw)):+.2f}도")
+    print(f"[측정] {r.name} {label} (누적 {dist:.0f} m): " + " | ".join(text), flush=True)
+
+
+def watch(r):
+    """QR 로 바로잡지 않는 위치를 따로 계산하고, QR 보정의 가장 큰 오차를 적는다"""
+    now = [r.env.wheel_angle(r.root, side) for side in ("left", "right")]
+    x, y, yaw = r.pose2d()
+    if r.odo is None:
+        r.odo = Localizer(r.cfg["track"], r.cfg["wheel_r"], (x, y, yaw))
+    else:
+        r.odo.step(*(wrap(a - b) for a, b in zip(now, r.before)))
+    r.before = now
+    if r.loc:           # r.loc 은 이번 프레임에서 아직 계산 전이라, 지난 프레임의 실제 위치와 비교한다
+        px, py, pyaw = r.was
+        r.worst = [max(r.worst[0], math.hypot(r.loc.x - px, r.loc.y - py)), max(r.worst[1], abs(wrap(r.loc.yaw - pyaw)))]
+    r.was = (x, y, yaw)
 
 
 def drive(r, x, y0, y1):
@@ -74,10 +93,15 @@ def main():
     env.play()
     bots = [ctl.robots[n] for n in names]
     for n, r in zip(names, bots):
+        r.odo, r.worst, r.was = None, [0.0, 0.0], None
         r.run(drive(r, *LANES[cfg["robots"][n]["type"]]))
     while env.time() < LIMIT and any(r.task for r in bots):
         app.update()
+        for r in bots:
+            watch(r)
         ctl.update()
+    for r in bots:
+        print(f"[측정] {r.name} QR 보정 중 가장 큰 오차: {r.worst[0] * 1000:.1f} mm, {math.degrees(r.worst[1]):.2f}도")
     stuck = [r.name for r in bots if r.task or r.error]
     print(f"[측정] {env.time():.0f}초, " + (f"끝내지 못함: {stuck}" if stuck else "끝"))
     return 1 if stuck else 0
