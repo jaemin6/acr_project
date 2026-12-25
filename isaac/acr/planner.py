@@ -1,0 +1,180 @@
+"""P40 경로 계획: 임무를 받으면 목적지까지의 길을 시간까지 정해 미리 점유한다.
+
+1. 다른 로봇이 점유한 길과 시간이 겹치지 않는 가장 빠른 길을 찾는다. 막히면 돌아가거나 잠깐 기다린다.
+2. 길 위에 할 일 없는 로봇이 서 있으면 그 로봇을 먼저 비키게 한다.
+3. 겹치는 곳은 점유한 순서대로 지나간다. 로봇이 예정보다 늦어도 순서는 바뀌지 않으므로 부딪히거나 서로 막지 않는다.
+"""
+import heapq
+import math
+from dataclasses import dataclass, field
+
+from .traffic import gap
+
+CLEARANCE = 0.78      # 두 P40 의 중심 사이 최소 거리. 둘 다 제자리에서 돌아도 닿지 않는다 (회전 반경 0.39)
+SLOT = 0.5            # 계획할 때의 시간 단위 (초)
+SPEED, STOP_SEC, TURN_SEC = 1.0, 0.5, 1.5         # 예상 시간 계산용: 평균 속도, 서고 출발하는 시간, 90도 도는 시간
+HORIZON = 240         # 이만큼(칸) 앞까지만 찾는다
+
+
+@dataclass
+class Step:
+    a: tuple
+    b: tuple                                      # a == b 면 그 자리에서 기다림
+    sec: float
+    start: float = 0.0
+    end: float = 0.0
+    after: set = field(default_factory=set)       # 먼저 지나가야 하는 (로봇, 단계 번호)
+
+
+class Planner:
+    def __init__(self, points, lines):
+        self.near = {p: [] for p in points}
+        for a, b in lines:
+            self.near[a].append(b)
+            self.near[b].append(a)
+        self.plan, self.done = {}, {}             # 로봇 -> [Step], 끝낸 단계 수
+        self.idle = set()                         # 할 일이 없거나 길을 기다리는 로봇. 비키게 해도 된다
+        self.memo = {}
+
+    # --- 로봇 등록과 진행
+    def add(self, name, p):
+        self.plan[name], self.done[name] = [Step(p, p, math.inf, 0.0, math.inf)], 0
+        self.idle.add(name)
+
+    def at(self, name):
+        """지금 있거나 떠나고 있는 QR"""
+        return self.plan[name][self.done[name]].a
+
+    def goal(self, name):
+        return self.plan[name][-1].a
+
+    def moving(self, name):
+        return self.done[name] < len(self.plan[name]) - 1
+
+    def ready(self, name):
+        """다음 단계를 시작해도 되면 Step, 앞 로봇을 기다려야 하거나 도착했으면 None"""
+        s = self.plan[name][self.done[name]]
+        return s if self.moving(name) and all(self.done.get(n, math.inf) > i for n, i in s.after) else None
+
+    def finish(self, name):
+        self.done[name] += 1
+
+    # --- 계획
+    def clash(self, s, t):
+        """두 구간을 동시에 쓰면 너무 가까워지는지"""
+        key = (s, t) if s < t else (t, s)
+        if key not in self.memo:
+            self.memo[key] = gap(s, t) < CLEARANCE - 1e-6
+        return self.memo[key]
+
+    def refresh(self, now):
+        """남은 단계의 예상 시각을 지금 진행 상황에 맞춰 다시 계산한다. 순서는 그대로다"""
+        todo = [(n, i) for n, p in self.plan.items() for i in range(self.done[n], len(p))]
+        end = {}
+        while todo:
+            rest = []
+            for n, i in todo:
+                s = self.plan[n][i]
+                wait = [(m, j) for m, j in s.after if self.done.get(m, math.inf) <= j]
+                if (i > self.done[n] and (n, i - 1) not in end) or any(w not in end for w in wait):
+                    rest.append((n, i))
+                    continue
+                go = max([now] + [end[w] for w in wait] + ([end[n, i - 1]] if i > self.done[n] else []))
+                s.start = end[n, i - 1] if i > self.done[n] else now       # 기다리는 동안에도 자리를 차지한다
+                s.end = end[n, i] = go + s.sec
+            if len(rest) == len(todo):
+                raise RuntimeError("점유한 순서가 서로 물렸습니다")
+            todo = rest
+
+    def others(self, name, skip=()):
+        return [(n, i, s) for n, p in self.plan.items() if n != name and n not in skip
+                for i, s in enumerate(p) if i >= self.done[n]]
+
+    def search(self, start, goals, now, busy, allowed=lambda p: True):
+        """goals 중 가장 빨리 닿는 곳까지의 [Step]. 못 찾으면 None"""
+        goals = set(goals)
+        if not goals:
+            return None
+
+        def free(seg, t0, t1):
+            return not any(s.start < t1 and t0 < s.end and self.clash(seg, (s.a, s.b)) for _, _, s in busy)
+
+        def rest(p):
+            return min(abs(p[0] - g[0]) + abs(p[1] - g[1]) for g in goals) / SPEED / SLOT
+        heap = [(rest(start), 0, start, "")]
+        came = {(start, "", 0): None}
+        while heap:
+            _, k, p, axis = heapq.heappop(heap)
+            t = now + k * SLOT
+            if p in goals and free((p, p), t, math.inf):
+                steps, key = [], (p, axis, k)
+                while came[key]:
+                    prev = came[key]
+                    steps.append(Step(prev[0], key[0], (key[2] - prev[2]) * SLOT, now + prev[2] * SLOT, now + key[2] * SLOT))
+                    key = prev
+                return steps[::-1] + [Step(p, p, math.inf, t, math.inf)]
+            if k >= HORIZON:
+                continue
+            for q in [p] + self.near[p]:
+                if q == p:
+                    dk, turn = 1, axis
+                else:
+                    if q not in goals and not allowed(q):
+                        continue
+                    turn = "x" if abs(q[0] - p[0]) > abs(q[1] - p[1]) else "y"
+                    dk = math.ceil((math.dist(p, q) / SPEED + (STOP_SEC + TURN_SEC if turn != axis else 0.0)) / SLOT)
+                key = (q, turn, k + dk)
+                if key in came or not free((p, q), t, t + dk * SLOT):
+                    continue
+                came[key] = (p, axis, k)
+                heapq.heappush(heap, (k + dk + rest(q), k + dk, q, turn))
+        return None
+
+    def commit(self, name, steps):
+        """길을 점유하고, 겹치는 곳마다 누가 먼저 지나갈지 적는다"""
+        for n, p in self.plan.items():            # name 의 지난 단계는 모두 끝났으므로 기다릴 필요가 없다
+            for s in p:
+                s.after = {(m, i) for m, i in s.after if m != name}
+        for n, j, t in self.others(name):
+            for i, s in enumerate(steps):
+                if self.clash((s.a, s.b), (t.a, t.b)):
+                    if t.end <= s.start + 1e-6:
+                        s.after.add((n, j))
+                    else:
+                        t.after.add((name, i))
+        self.plan[name], self.done[name] = steps, 0
+
+    def request(self, name, goal, now, allowed=lambda p: True):
+        """goal 까지 길을 점유한다. 지금은 길이 없으면 False (나중에 다시 부른다)"""
+        if self.moving(name):
+            return False
+        self.refresh(now)
+        start = self.at(name)
+        soft = {n for n in self.idle if n != name and not self.moving(n)}
+        steps = self.search(start, [goal], now, self.others(name, soft), allowed)
+        if steps is None:
+            return False
+        saved = {n: (list(p), self.done[n]) for n, p in self.plan.items()}
+        links = {id(s): set(s.after) for p in self.plan.values() for s in p}
+        for n in [n for n in soft if any(self.clash((self.at(n),) * 2, (s.a, s.b)) for s in steps)]:
+            here = self.at(n)
+            fixed = self.others(n, {n})
+            keep = [s for p in self.plan.values() for s in p]
+            safe = [p for p in self.near if math.dist(p, here) < 6
+                    and not any(self.clash((p, p), (s.a, s.b)) for s in steps + keep if s.a != here or s.b != here)]
+            away = self.search(here, safe, now, fixed)
+            if away is None:
+                break
+            self.commit(n, away)
+        else:
+            self.refresh(now)
+            steps = self.search(start, [goal], now, self.others(name), allowed)
+            if steps:
+                self.commit(name, steps)
+                self.idle.discard(name)
+                return True
+        for n, (p, d) in saved.items():           # 비킬 곳이 없으면 아무것도 바꾸지 않는다
+            self.plan[n], self.done[n] = p, d
+            for s in p:
+                s.after = links[id(s)]
+        return False
