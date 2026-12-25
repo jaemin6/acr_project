@@ -1,6 +1,6 @@
 """현장 도면대로 맵을 만든다. 치수는 acr/site.py, 통로 수는 configs/map.yaml.
 
-지금은 바닥, QR, 그리드 선, 기둥만 있다. 랙과 작업대는 아직 없다.
+지금은 바닥, QR, 그리드 선, 기둥, 랙이 있다. 작업대와 충전소는 아직 없다.
 """
 import sys
 from pathlib import Path
@@ -9,12 +9,15 @@ from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade, Vt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from acr.qr import QR
-from acr.site import (EAST_DX, EAST_ROWS, EAST_X, PILLARS, PILLAR_SIZE, WEST_ROWS, WEST_X,
+from acr.site import (LOW_ROW, LOW_Z, POST, POSTS_X, RACK_D, RACK_H, STORE_Z, bay_slots, rack_rows,
+                      EAST_DX, EAST_ROWS, EAST_X, PILLARS, PILLAR_SIZE, WEST_ROWS, WEST_X,
                       aisle_y, codes, free, load, rows)
 
 QR_SIZE, LINE = 0.072, 0.012
 MARGIN_W, MARGIN_E, MARGIN_Y = 4.0, 3.5, 3.0      # QR 바깥쪽 바닥. 작업대와 충전소 자리 (임시)
-WALL_H, WALL_T = 3.5, 0.2
+WALL_H, WALL_T = 5.5, 0.2
+SHELF_T = 0.03                                    # 선반 두께 (임시)
+RAIL_IN, RAIL_OUT, RAIL_T = 0.17, 0.24, 0.01      # 주고받는 단의 레일: 토트 중심에서 안쪽, 바깥쪽 거리, 두께
 
 
 def build(stage, aisles):
@@ -54,6 +57,8 @@ def build(stage, aisles):
     for k, (x, y) in enumerate(p for p in PILLARS if y0 < p[1] < y1):
         box(f"/World/Zone/Pillars/p_{k}", (*PILLAR_SIZE, WALL_H), (x, y, WALL_H / 2), (0.70, 0.70, 0.72))
 
+    racks(stage, box, aisles)
+
     # 바닥 그리드: 이웃한 QR 을 잇는 선. 기둥에 막힌 QR 은 빼고, 선은 그 앞에서 끊는다. 모양만 있고 충돌체는 없다
     points, lines = [], []
     for xs, rr in ((WEST_X, rows(WEST_ROWS, aisles)), ([round(EAST_X + dx, 3) for dx in EAST_DX], rows(EAST_ROWS, aisles))):
@@ -83,6 +88,41 @@ def build(stage, aisles):
     inst.CreateIdsAttr(Vt.Int64Array(list(range(1, len(points) + 1))))
     print(f"도면 맵: 통로 {aisles}개, 바닥 {w:.1f} x {d:.1f} m, QR {len(points)}개, 선 {len(lines)}개")
     return points, lines
+
+
+def racks(stage, box, aisles):
+    """랙 한 칸(기둥 포함)을 원본으로 만들어 복제한다. 원본의 원점은 칸 가운데의 앞면 바닥, 안쪽이 +y"""
+    root, blue, grey, orange = "/World/Zone/Racks", (0.16, 0.22, 0.45), (0.80, 0.81, 0.84), (1.0, 0.45, 0.05)
+    inst = UsdGeom.PointInstancer.Define(stage, root)
+    kinds = {}
+    for b in range(len(POSTS_X) - 1):
+        kinds.setdefault(round(POSTS_X[b + 1] - POSTS_X[b], 3), b)
+    for w, b in kinds.items():
+        p = f"{root}/Prototypes/bay_{round(w * 1000)}"
+        UsdGeom.Xform.Define(stage, p)
+        mid = (POSTS_X[b] + POSTS_X[b + 1]) / 2
+        for k, z in enumerate(STORE_Z):
+            box(f"{p}/shelf_{k}", (w - POST, RACK_D, SHELF_T), (0, RACK_D / 2, z - SHELF_T / 2), grey)
+        for k, x in enumerate(x - mid for x in bay_slots(b, True)):
+            for m, side in enumerate((-1, 1)):
+                box(f"{p}/rail_{k}_{m}", (RAIL_OUT - RAIL_IN, 0.60, RAIL_T), (x + side * (RAIL_IN + RAIL_OUT) / 2, LOW_ROW, LOW_Z - RAIL_T / 2), orange)
+                top = STORE_Z[0] - SHELF_T            # 레일은 위 선반에 매달아 P40 이 지나갈 밑을 비운다
+                for n, y in enumerate((LOW_ROW - 0.28, LOW_ROW + 0.28)):
+                    box(f"{p}/hanger_{k}_{m}_{n}", (0.008, 0.04, top - LOW_Z), (x + side * (RAIL_OUT - 0.004), y, (top + LOW_Z) / 2), blue, collide=False)
+    post = f"{root}/Prototypes/post"
+    UsdGeom.Xform.Define(stage, post)
+    for k, y in enumerate((POST / 2, RACK_D - POST / 2)):
+        box(f"{post}/leg_{k}", (POST, POST, RACK_H), (0, y, RACK_H / 2), blue)
+    names = [f"bay_{round(w * 1000)}" for w in kinds] + ["post"]
+    where = []                                       # (원본 번호, x, y, 방향)
+    for y, d in rack_rows(aisles):
+        for b in range(len(POSTS_X) - 1):
+            where.append((list(kinds).index(round(POSTS_X[b + 1] - POSTS_X[b], 3)), (POSTS_X[b] + POSTS_X[b + 1]) / 2, y, d))
+        where += [(len(names) - 1, x, y, d) for x in POSTS_X]
+    inst.CreatePrototypesRel().SetTargets([Sdf.Path(f"{root}/Prototypes/{n}") for n in names])
+    inst.CreateProtoIndicesAttr(Vt.IntArray([w[0] for w in where]))
+    inst.CreatePositionsAttr(Vt.Vec3fArray([Gf.Vec3f(x, y, 0) for _, x, y, _ in where]))
+    inst.CreateOrientationsAttr(Vt.QuathArray([Gf.Quath(1, 0, 0, 0) if d > 0 else Gf.Quath(0, 0, 0, 1) for *_, d in where]))
 
 
 if __name__ == "__main__":

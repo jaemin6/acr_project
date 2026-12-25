@@ -1,0 +1,89 @@
+"""만들어 둔 도면 맵(site_map.usd)을 읽어 검사한다. 시뮬레이션은 하지 않는다.
+
+실행:  <Isaac Sim 폴더>/python.sh tools/test_site_map.py
+  토트 자리마다 받침이 있는지, 토트와 P40 이 랙에 부딪히지 않는지 확인한다.
+"""
+import sys
+from pathlib import Path
+
+try:
+    from pxr import Usd
+except ImportError:                      # python.sh 로 실행하면 pxr 은 앱을 띄운 뒤에만 보인다
+    from isaacsim import SimulationApp
+    app = SimulationApp({"headless": True})
+from pxr import Gf, Usd, UsdGeom, UsdPhysics
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from acr.site import AISLE_W, LOW_Z, aisle_y, load, slots
+
+TOTE = (0.40, 0.60, 0.34)
+P40_W, P40_L, P40_H = 0.46, 0.66, 0.34           # 토트 밑으로 들어가는 P40. 리프트를 내린 높이
+EPS = 1e-4
+ok = True
+
+
+def check(name, good, info=""):
+    global ok
+    ok &= bool(good)
+    print(f"[테스트] {name}: {info} | {'통과' if good else '실패'}")
+
+
+stage = Usd.Stage.Open(str(ROOT / "assets/env/site_map.usd"))
+n = len(stage.GetPrimAtPath("/World/Zone").GetAttribute("acr:aisles").Get())
+check("통로 수", n == load()["aisles"], f"맵 {n}개, 설정 {load()['aisles']}개")
+
+inst = UsdGeom.PointInstancer.Get(stage, "/World/Zone/Racks")
+cache = UsdGeom.XformCache()
+shapes = []                                      # 원본마다 충돌체 [(중심, 크기)]
+for path in inst.GetPrototypesRel().GetTargets():
+    base = cache.GetLocalToWorldTransform(stage.GetPrimAtPath(path)).GetInverse()
+    boxes = []
+    for p in Usd.PrimRange(stage.GetPrimAtPath(path)):
+        if p.HasAPI(UsdPhysics.CollisionAPI):
+            m = cache.GetLocalToWorldTransform(p) * base
+            boxes.append((m.ExtractTranslation(), [m.GetRow3(k).GetLength() for k in range(3)]))
+    shapes.append(boxes)
+lo, hi = [], []
+for i, pos, q in zip(inst.GetProtoIndicesAttr().Get(), inst.GetPositionsAttr().Get(), inst.GetOrientationsAttr().Get()):
+    turn = Gf.Matrix4d().SetRotate(Gf.Quatd(q))
+    for c, size in shapes[i]:
+        c = turn.Transform(c) + Gf.Vec3d(pos)
+        lo.append([c[k] - size[k] / 2 for k in range(3)])
+        hi.append([c[k] + size[k] / 2 for k in range(3)])
+lo, hi = np.array(lo), np.array(hi)
+
+
+def hits(a, b):
+    """상자 (a 최소, b 최대) 와 겹치는 충돌체 수"""
+    return int(np.all((lo < np.array(b) - EPS) & (hi > np.array(a) + EPS), axis=1).sum())
+
+
+all_slots = slots(n)
+bad, bare = [], []
+for s in all_slots.values():
+    x, y, z = s.pos
+    a, b = (x - TOTE[0] / 2, y - TOTE[1] / 2, z), (x + TOTE[0] / 2, y + TOTE[1] / 2, z + TOTE[2])
+    if hits(a, b):
+        bad.append(s.id)
+    if not hits((a[0], a[1], z - 0.005), (b[0], b[1], z)):
+        bare.append(s.id)
+check("토트가 랙에 안 부딪힘", not bad, f"{len(all_slots)}곳 중 {len(bad)}곳 {bad[:3]}")
+check("토트 밑에 받침이 있음", not bare, f"없는 곳 {len(bare)} {bare[:3]}")
+low = [s for s in all_slots.values() if s.level == 1]
+stuck = []
+for s in low:
+    x, y, _ = s.pos
+    aisle = min(aisle_y(n), key=lambda v: abs(v - y))
+    a, b = sorted((aisle, y + (P40_L / 2 if y > aisle else -P40_L / 2)))
+    if hits((x - P40_W / 2, a, 0.03), (x + P40_W / 2, b, P40_H)):
+        stuck.append(s.id)
+check("P40 이 주고받는 단 밑으로 들어감", not stuck, f"{len(low)}곳 중 {len(stuck)}곳 막힘 {stuck[:3]}, 받침 높이 {LOW_Z} m")
+clear = [hits((6.0, y - AISLE_W / 2, 0), (17.0, y + AISLE_W / 2, 5)) for y in aisle_y(n)]
+check("통로가 비어 있음", not any(clear), f"통로마다 {clear}")
+sys.stdout.flush()
+if "app" in globals():
+    app.close()
+sys.exit(not ok)
