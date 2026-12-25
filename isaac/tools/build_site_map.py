@@ -1,21 +1,23 @@
 """현장 도면대로 맵을 만든다. 치수는 acr/site.py, 통로 수는 configs/map.yaml.
 
-지금은 바닥, QR, 그리드 선, 기둥, 랙이 있다. 작업대와 충전소는 아직 없다.
+지금은 바닥, QR, 그리드 선, 기둥, 랙, 작업대가 있다. 충전소는 아직 없다.
 """
 import sys
 from pathlib import Path
 
-from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade, Vt
+from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade, Vt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from acr.qr import QR
 from acr.site import (LOW_ROW, LOW_Z, POST, POSTS_X, RACK_D, RACK_H, STORE_Z, bay_slots, rack_rows,
                       EAST_DX, EAST_ROWS, EAST_X, PILLARS, PILLAR_SIZE, WEST_ROWS, WEST_X,
-                      aisle_y, codes, free, load, rows)
+                      aisle_y, codes, free, load, rows,
+                      BOXES_D, BOXES_X, FRAME_W, FRAME_X, inbound_y, pps_y)
 
 QR_SIZE, LINE = 0.072, 0.012
 MARGIN_W, MARGIN_E, MARGIN_Y = 4.0, 3.5, 3.0      # QR 바깥쪽 바닥. 작업대와 충전소 자리 (임시)
 WALL_H, WALL_T = 5.5, 0.2
+BELT_L = 2.4                                      # 입고 컨베이어 길이 (임시)
 SHELF_T = 0.03                                    # 선반 두께 (임시)
 RAIL_IN, RAIL_OUT, RAIL_T = 0.17, 0.24, 0.01      # 주고받는 단의 레일: 토트 중심에서 안쪽, 바깥쪽 거리, 두께
 
@@ -58,6 +60,7 @@ def build(stage, aisles):
         box(f"/World/Zone/Pillars/p_{k}", (*PILLAR_SIZE, WALL_H), (x, y, WALL_H / 2), (0.70, 0.70, 0.72))
 
     racks(stage, box, aisles)
+    stations(stage, box, aisles)
 
     # 바닥 그리드: 이웃한 QR 을 잇는 선. 기둥에 막힌 QR 은 빼고, 선은 그 앞에서 끊는다. 모양만 있고 충돌체는 없다
     points, lines = [], []
@@ -123,6 +126,63 @@ def racks(stage, box, aisles):
     inst.CreateProtoIndicesAttr(Vt.IntArray([w[0] for w in where]))
     inst.CreatePositionsAttr(Vt.Vec3fArray([Gf.Vec3f(x, y, 0) for _, x, y, _ in where]))
     inst.CreateOrientationsAttr(Vt.QuathArray([Gf.Quath(1, 0, 0, 0) if d > 0 else Gf.Quath(0, 0, 0, 1) for *_, d in where]))
+
+
+def stations(stage, box, aisles):
+    """P40 이 서는 QR 은 모두 x = 0. PPS 는 틀과 박스 선반만 있고, 입고는 컨베이어와 레일이 있다"""
+    steel, dark, rubber = (0.55, 0.57, 0.60), (0.20, 0.22, 0.26), (0.06, 0.06, 0.07)
+    green, orange, wood = (0.15, 0.65, 0.30), (0.95, 0.55, 0.05), (0.72, 0.55, 0.36)
+
+    def start(name, kind, y):
+        root = f"/World/Zone/Stations/{name}"
+        prim = UsdGeom.Xform.Define(stage, root).GetPrim()
+        prim.CreateAttribute("acr:kind", Sdf.ValueTypeNames.String).Set(kind)
+        prim.CreateAttribute("acr:dock", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(0, y, LOW_Z))
+        return root, prim
+
+    def belt(path, size, pos):
+        box(path, size, pos, rubber)
+        prim = stage.GetPrimAtPath(path)
+        UsdPhysics.RigidBodyAPI.Apply(prim).CreateKinematicEnabledAttr(True)
+        api = PhysxSchema.PhysxSurfaceVelocityAPI.Apply(prim)
+        api.CreateSurfaceVelocityEnabledAttr(True)
+        api.CreateSurfaceVelocityLocalSpaceAttr(False)
+        api.CreateSurfaceVelocityAttr(Gf.Vec3f(0))
+
+    for k, y in enumerate(pps_y(aisles), 1):
+        root, _ = start(f"PPS_{k}", "pps", y)
+        x = sum(FRAME_X) / 2
+        for m, side in enumerate((-1, 1)):
+            box(f"{root}/post_{m}", (FRAME_X[1] - FRAME_X[0], 0.10, 2.0), (x, y + side * (FRAME_W / 2 - 0.05), 1.0), steel)
+        box(root + "/beam", (0.10, FRAME_W, 0.10), (x, y, 1.95), orange)
+        box(root + "/screen", (0.03, 0.40, 0.26), (x - 0.10, y + FRAME_W / 2 - 0.25, 1.45), (0.10, 0.45, 0.80))
+    ys = pps_y(aisles)
+    if len(ys) > 1:                                  # 처음 두 PPS 사이의 출고 박스 선반
+        root, y = "/World/Zone/BoxShelf_1", (ys[0] + ys[1]) / 2
+        w, x = BOXES_X[1] - BOXES_X[0], sum(BOXES_X) / 2
+        box(root + "/shelf", (w, BOXES_D, 0.04), (x, y, 0.60), steel)
+        for m, (sx, sy) in enumerate(((1, 1), (1, -1), (-1, 1), (-1, -1))):
+            box(f"{root}/leg_{m}", (0.05, 0.05, 0.58), (x + sx * (w / 2 - 0.03), y + sy * (BOXES_D / 2 - 0.03), 0.29), dark)
+        for m in range(6):
+            bx, by = x + (m % 3 - 1) * w / 3, y + (m // 3 - 0.5) * BOXES_D / 2
+            box(f"{root}/box_{m}_bottom", (0.42, 0.62, 0.01), (bx, by, 0.625), wood)
+            for n, (dx, dy, sx, sy) in enumerate(((0.205, 0, 0.01, 0.62), (-0.205, 0, 0.01, 0.62), (0, 0.305, 0.42, 0.01), (0, -0.305, 0.42, 0.01))):
+                box(f"{root}/box_{m}_side_{n}", (sx, sy, 0.30), (bx + dx, by + dy, 0.77), wood)
+
+    for k, y in enumerate(inbound_y(aisles), 1):
+        root, prim = start(f"IN_{k}", "inbound", y)
+        x1 = -0.35                                   # 컨베이어 동쪽 끝
+        prim.CreateAttribute("acr:beltEnd", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(x1 - BELT_L + 0.35, y, LOW_Z))
+        belt(root + "/belt", (BELT_L, 0.50, 0.06), (x1 - BELT_L / 2, y, LOW_Z - 0.03))
+        for m, side in enumerate((1, -1)):
+            belt(f"{root}/rail_{m}", (0.66, RAIL_OUT - RAIL_IN, RAIL_T), (0, y + side * (RAIL_IN + RAIL_OUT) / 2, LOW_Z - RAIL_T / 2))
+            box(f"{root}/dock_wall_{m}", (0.66, 0.02, LOW_Z + 0.03), (0, y + side * 0.325, (LOW_Z + 0.03) / 2), green)
+            box(f"{root}/stop_{m}", (0.01, 0.07, 0.02), (0.315, y + side * 0.205, LOW_Z + 0.01), (0.9, 0.1, 0.1))
+            box(f"{root}/belt_side_{m}", (BELT_L, 0.03, 0.12), (x1 - BELT_L / 2, y + side * 0.265, LOW_Z - 0.02), steel)
+            for n in range(3):
+                box(f"{root}/belt_leg_{m}_{n}", (0.05, 0.05, LOW_Z - 0.08), (x1 - 0.1 - n * (BELT_L - 0.2) / 2, y + side * 0.265, (LOW_Z - 0.08) / 2), dark)
+            box(f"{root}/gate_{m}", (0.12, 0.10, 1.3), (x1 - BELT_L + 0.7, y + side * 0.36, 0.65), dark)
+        box(root + "/gate_top", (0.12, 0.82, 0.12), (x1 - BELT_L + 0.7, y, 1.3), green)
 
 
 if __name__ == "__main__":

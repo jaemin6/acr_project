@@ -17,7 +17,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from acr.site import AISLE_W, LOW_Z, aisle_y, load, slots
+from acr.site import AISLE_W, LOW_Z, WEST_X, aisle_y, inbound_y, load, pps_y, slots
 
 TOTE = (0.40, 0.60, 0.34)
 P40_W, P40_L, P40_H = 0.46, 0.66, 0.34           # 토트 밑으로 들어가는 P40. 리프트를 내린 높이
@@ -83,6 +83,26 @@ for s in low:
 check("P40 이 주고받는 단 밑으로 들어감", not stuck, f"{len(low)}곳 중 {len(stuck)}곳 막힘 {stuck[:3]}, 받침 높이 {LOW_Z} m")
 clear = [hits((6.0, y - AISLE_W / 2, 0), (17.0, y + AISLE_W / 2, 5)) for y in aisle_y(n)]
 check("통로가 비어 있음", not any(clear), f"통로마다 {clear}")
+
+# 작업대: 로봇이 서는 자리와 지나는 길에 걸리는 것이 없어야 한다
+lo, hi = [], []
+root = stage.GetPrimAtPath("/World/Zone/Stations")
+shelf = stage.GetPrimAtPath("/World/Zone/BoxShelf_1")
+for p in list(Usd.PrimRange(root)) + (list(Usd.PrimRange(shelf)) if shelf else []):
+    if p.HasAPI(UsdPhysics.CollisionAPI):
+        box = cache.GetLocalToWorldTransform(p)
+        c, size = box.ExtractTranslation(), [box.GetRow3(k).GetLength() for k in range(3)]
+        lo.append([c[k] - size[k] / 2 for k in range(3)])
+        hi.append([c[k] + size[k] / 2 for k in range(3)])
+lo, hi = np.array(lo), np.array(hi)
+docks = [p.GetAttribute("acr:dock").Get() for p in root.GetChildren()]
+check("작업대 수", len(docks) == len(pps_y(n)) + len(inbound_y(n)), f"PPS {len(pps_y(n))}곳, 입고 {len(inbound_y(n))}곳")
+qr = {(round(q[0], 3), round(q[1], 3)) for q in UsdGeom.PointInstancer.Get(stage, "/World/Zone/Qr").GetPositionsAttr().Get()}
+check("서는 자리마다 QR 이 있음", all((round(d[0], 3), round(d[1], 3)) in qr for d in docks))
+check("P40 이 들어갈 수 있음", not any(hits((-P40_L / 2, d[1] - 0.22, 0.03), (WEST_X[1], d[1] + 0.22, P40_H)) for d in docks))
+check("토트가 안 걸림", not any(hits((-TOTE[1] / 2, d[1] - TOTE[0] / 2, d[2] + 0.001), (TOTE[1] / 2, d[1] + TOTE[0] / 2, d[2] + TOTE[2])) for d in docks))
+lanes = hits((WEST_X[1] - 0.33, -3, 0), (WEST_X[-1], 15, 2))
+check("동쪽 길이 비어 있음", not lanes, f"걸리는 물체 {lanes}개")
 sys.stdout.flush()
 if "app" in globals():
     app.close()

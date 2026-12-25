@@ -104,3 +104,19 @@ def slots(aisles):
                         name = f"R{r:02d}-B{b + 1:02d}-L{n}-S{i}-D{k}"
                         out[name] = Slot(name, r, b + 1, n, k, (x, round(face + d * into, 3), z))
     return out
+
+
+# ===== 작업대: P40 은 x = 0 의 QR 위에서 서쪽을 보고 선다 =====
+FRAME_X = (-0.546, -0.346)                       # 사람과 토트 사이에 서 있는 틀
+FRAME_W = 1.21
+BOXES_X, BOXES_D = (-2.29, -0.80), 1.42          # 출고 박스 6개를 두는 선반. PPS 두 대 사이
+
+
+def pps_y(aisles):
+    """도면에서 PPS 가 있는 y. 통로 4개 범위에 3곳"""
+    return [y for y in (3.82, 6.08, 11.46) if y <= (aisles - 1) * PITCH + 1e-6]
+
+
+def inbound_y(aisles):
+    """입고 레일의 y. 도면의 이 구역에는 입고가 없어 PPS 가 없는 QR 줄에 임시로 두었다"""
+    return [y for y in (0.0, 1.56, 9.2) if y <= (aisles - 1) * PITCH + 1e-6]
