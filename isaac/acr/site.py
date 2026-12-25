@@ -122,6 +122,12 @@ def inbound_y(aisles):
     return [y for y in (0.0, 1.56, 9.2) if y <= (aisles - 1) * PITCH + 1e-6]
 
 
+# ===== 충전소 (임시 위치): 도면의 이 구역에는 없어 빈 바닥에 두었다 =====
+P40_CHARGERS = [((x, -1.56), (x, -2.26)) for x in (0.8, 2.564, 4.164)]        # (앞 QR, 충전하는 자리)
+RS6_ROAD_X = 17.36                               # RS6 가 옆 통로로 넘어가는 길: 세로길의 가운데 QR
+RS6_CHARGER_X = (19.0, 19.7)                     # 통로마다 하나씩, 세로길 동쪽
+
+
 # ===== 바닥 길: QR 을 꼭짓점으로 하는 그래프 =====
 NARROW_X = (10.982, 11.642)                      # 좁은 랙 칸 밑의 QR
 
@@ -133,16 +139,32 @@ def rack_x():
 
 def floor(aisles):
     """(QR 위치 목록, 이웃한 QR 을 잇는 선 목록)"""
-    west, east = rows(WEST_ROWS, aisles), rows(EAST_ROWS, aisles)
+    # 첫 통로 남쪽과 마지막 통로 북쪽 랙 밑의 두 줄까지 넣는다
+    top = aisle_y(aisles)[-1]
+    west, east = ([-1.56, -d] + rows(steps, aisles) + [round(top + d, 3), round(top + 1.56, 3)]
+                  for steps, d in ((WEST_ROWS, 0.84), (EAST_ROWS, 0.955)))
     both = sorted(set(west) & set(east))             # 작업대 쪽과 랙 쪽의 줄이 만나는 곳
     x_east = rack_x() + [round(EAST_X + dx, 3) for dx in EAST_DX]
-    points = [p for p in codes(WEST_X, west) + codes(x_east, east) if free(p)]
+    points = [p for p in codes(WEST_X, west) + codes(x_east, east) if free(p)] + [dock for _, dock in P40_CHARGERS]
     lines = []
     for xs, ys in ((WEST_X, west), (x_east, east)):
         lines += [((a, y), (b, y)) for y in ys for a, b in zip(xs, xs[1:])]
         lines += [((x, a), (x, b)) for x in xs for a, b in zip(ys, ys[1:])]
-    lines += [((WEST_X[-1], y), (x_east[0], y)) for y in both]
+    lines += [((WEST_X[-1], y), (x_east[0], y)) for y in both] + P40_CHARGERS
     return points, [s for s in lines if free(s[0]) and free(s[1])]
+
+
+def roads(aisles):
+    """P40 이 다닐 수 있는 길. 바닥 선에서 벽이나 기둥에 걸리는 곳을 뺀다"""
+    points, lines = floor(aisles)
+    docks = [(0.0, y) for y in inbound_y(aisles)]    # 입고 레일은 양옆이 벽이라 동쪽으로만 드나든다
+
+    def blocked(a, b):
+        if any(d in (a, b) for d in docks) and a[0] == b[0]:
+            return True
+        # 기둥 바로 옆 QR 에서는 돌 자리가 없어 남북으로 지나가기만 한다
+        return a[1] == b[1] and any(abs(y - a[1]) < PILLAR_SIZE[1] / 2 and min(abs(a[0] - x), abs(b[0] - x)) < 0.85 for x, y in PILLARS)
+    return points, [s for s in lines if not blocked(*s)]
 
 
 def under_rack(p, aisles):

@@ -17,7 +17,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from acr.site import AISLE_W, LOW_Z, WEST_X, aisle_y, inbound_y, load, pps_y, slots
+from acr.site import AISLE_W, LOW_Z, WEST_X, aisle_y, inbound_y, load, pps_y, roads, slots
 
 TOTE = (0.40, 0.60, 0.34)
 P40_W, P40_L, P40_H = 0.46, 0.66, 0.34           # 토트 밑으로 들어가는 P40. 리프트를 내린 높이
@@ -54,6 +54,7 @@ for i, pos, q in zip(inst.GetProtoIndicesAttr().Get(), inst.GetPositionsAttr().G
         lo.append([c[k] - size[k] / 2 for k in range(3)])
         hi.append([c[k] + size[k] / 2 for k in range(3)])
 lo, hi = np.array(lo), np.array(hi)
+rack_lo, rack_hi = lo, hi
 
 
 def hits(a, b):
@@ -102,6 +103,24 @@ check("서는 자리마다 QR 이 있음", all((round(d[0], 3), round(d[1], 3)) 
 check("P40 이 들어갈 수 있음", not any(hits((-P40_L / 2, d[1] - 0.22, 0.03), (WEST_X[1], d[1] + 0.22, P40_H)) for d in docks))
 check("토트가 안 걸림", not any(hits((-TOTE[1] / 2, d[1] - TOTE[0] / 2, d[2] + 0.001), (TOTE[1] / 2, d[1] + TOTE[0] / 2, d[2] + TOTE[2])) for d in docks))
 lanes = hits((WEST_X[1] - 0.33, -3, 0), (WEST_X[-1], 15, 2))
+# P40 이 다니는 길마다 몸체 폭(양옆 3 cm 여유)으로 쓸고 지나가 본다
+swept = []
+lo2, hi2 = [], []
+for name in ("Pillars", "Chargers", "Stations"):
+    for p in Usd.PrimRange(stage.GetPrimAtPath(f"/World/Zone/{name}")):
+        if p.HasAPI(UsdPhysics.CollisionAPI):
+            box = cache.GetLocalToWorldTransform(p)
+            c, size = box.ExtractTranslation(), [box.GetRow3(k).GetLength() for k in range(3)]
+            lo2.append([c[k] - size[k] / 2 for k in range(3)])
+            hi2.append([c[k] + size[k] / 2 for k in range(3)])
+lo, hi = np.vstack([rack_lo, lo2]), np.vstack([rack_hi, hi2])
+for a, b in roads(n)[1]:
+    along = 0 if a[1] == b[1] else 1
+    grow = [0.25, 0.25]
+    grow[along] = 0.32
+    if hits((min(a[0], b[0]) - grow[0], min(a[1], b[1]) - grow[1], 0.03), (max(a[0], b[0]) + grow[0], max(a[1], b[1]) + grow[1], P40_H)):
+        swept.append((a, b))
+check("P40 의 모든 길이 비어 있음", not swept, f"길 {len(roads(n)[1])}개 중 걸리는 곳 {len(swept)}개 {swept[:3]}")
 check("동쪽 길이 비어 있음", not lanes, f"걸리는 물체 {lanes}개")
 sys.stdout.flush()
 if "app" in globals():

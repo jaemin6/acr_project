@@ -8,6 +8,8 @@ from dataclasses import dataclass
 
 from pxr import Gf, Sdf, UsdGeom, UsdPhysics, UsdShade
 
+from . import site
+
 RACKS = "/World/Zone/Racks"
 TOTES = "/World/Totes"
 TOTE_CLASS = "/_ToteShape"     # 모든 토트가 함께 쓰는 모양 (화면에는 나오지 않음)
@@ -22,10 +24,14 @@ class Slot:
     bay: int
     level: int
     pos: tuple      # 토트 바닥 중심이 놓일 월드 좌표
+    depth: int = 1  # 1 = 통로 쪽, 2 = 안쪽 줄
 
 
 def read_slots(stage, cfg):
     """맵의 랙 위치와 선반 높이를 읽어 {위치 번호: Slot} 을 만든다."""
+    if stage.GetPrimAtPath("/World/Zone").GetAttribute("acr:site").Get():       # 도면 맵은 치수를 acr/site.py 에서 읽는다
+        n = len(stage.GetPrimAtPath("/World/Zone").GetAttribute("acr:aisles").Get())
+        return {i: Slot(i, s.row, s.bay, s.level, s.pos, s.depth) for i, s in site.slots(n).items()}
     inst = UsdGeom.PointInstancer.Get(stage, RACKS)
     racks = [tuple(p) for p in inst.GetPositionsAttr().Get()]
     proto = stage.GetPrimAtPath(inst.GetPrototypesRel().GetTargets()[0])

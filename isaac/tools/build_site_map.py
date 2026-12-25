@@ -1,6 +1,6 @@
 """현장 도면대로 맵을 만든다. 치수는 acr/site.py, 통로 수는 configs/map.yaml.
 
-지금은 바닥, QR, 그리드 선, 기둥, 랙, 작업대가 있다. 충전소는 아직 없다.
+지금은 바닥, QR, 그리드 선, 기둥, 랙, 작업대, 충전소가 있다.
 """
 import sys
 from pathlib import Path
@@ -10,7 +10,7 @@ from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade, Vt
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from acr.qr import QR
 from acr.site import (BOXES_D, BOXES_X, EAST_DX, EAST_X, FRAME_W, FRAME_X, LOW_ROW, LOW_Z, PILLARS, PILLAR_SIZE,
-                      POST, POSTS_X, RACK_D, RACK_H, STORE_Z, WEST_X, aisle_y, bay_slots, floor, inbound_y, load,
+                      P40_CHARGERS, POST, POSTS_X, RACK_D, RACK_H, RS6_CHARGER_X, STORE_Z, WEST_X, aisle_y, bay_slots, floor, inbound_y, load,
                       pps_y, rack_rows)
 
 QR_SIZE, LINE = 0.072, 0.012
@@ -31,6 +31,7 @@ def build(stage, aisles):
     scene.CreateGravityMagnitudeAttr(9.81)
     zone = UsdGeom.Xform.Define(stage, "/World/Zone").GetPrim()
     zone.CreateAttribute("acr:aisles", Sdf.ValueTypeNames.FloatArray).Set(aisle_y(aisles))
+    zone.CreateAttribute("acr:site", Sdf.ValueTypeNames.Bool).Set(True)
     grip = UsdShade.Material.Define(stage, "/World/Materials/grip")
     api = UsdPhysics.MaterialAPI.Apply(grip.GetPrim())
     api.CreateStaticFrictionAttr(0.9)
@@ -60,6 +61,7 @@ def build(stage, aisles):
 
     racks(stage, box, aisles)
     stations(stage, box, aisles)
+    chargers(stage, box, aisles)
 
     # 바닥 그리드: 이웃한 QR 을 잇는 선. 기둥에 막힌 QR 은 빼고, 선은 그 앞에서 끊는다. 모양만 있고 충돌체는 없다
     points, lines = floor(aisles)
@@ -176,6 +178,25 @@ def stations(stage, box, aisles):
                 box(f"{root}/belt_leg_{m}_{n}", (0.05, 0.05, LOW_Z - 0.08), (x1 - 0.1 - n * (BELT_L - 0.2) / 2, y + side * 0.265, (LOW_Z - 0.08) / 2), dark)
             box(f"{root}/gate_{m}", (0.12, 0.10, 1.3), (x1 - BELT_L + 0.7, y + side * 0.36, 0.65), dark)
         box(root + "/gate_top", (0.12, 0.82, 0.12), (x1 - BELT_L + 0.7, y, 1.3), green)
+
+
+def chargers(stage, box, aisles):
+    """로봇이 충전하는 자리 앞에 충전기를 세운다. 몸체와 3 cm 떨어진다"""
+    spots = [("P40", front, dock) for front, dock in P40_CHARGERS]
+    spots += [("RS6", (RS6_CHARGER_X[0], y), (RS6_CHARGER_X[1], y)) for y in aisle_y(aisles)]
+    count = {}
+    for kind, front, dock in spots:
+        k = count[kind] = count.get(kind, 0) + 1
+        root = f"/World/Zone/Chargers/{kind}_{k}"
+        prim = UsdGeom.Xform.Define(stage, root).GetPrim()
+        w, d = (0.45, 0.25) if kind == "P40" else (0.25, 0.45)
+        x, y = (dock[0], dock[1] - 0.32 - 0.03 - d / 2) if kind == "P40" else (dock[0] + 0.90 + 0.03 + w / 2, dock[1])
+        box(root + "/body", (w, d, 0.70), (x, y, 0.35), (0.88, 0.89, 0.90))
+        box(root + "/light", (w * 0.7, d + 0.01, 0.03) if kind == "P40" else (0.26, 0.30, 0.03), (x, y, 0.60), (0.1, 0.9, 0.3), collide=False)
+        box(root + "/pad", (0.6, 0.6, 0.004) if kind == "P40" else (1.8, 1.0, 0.004), (*dock, 0.002), (0.1, 0.6, 0.3), collide=False)
+        prim.CreateAttribute("acr:kind", Sdf.ValueTypeNames.String).Set(kind.lower())
+        prim.CreateAttribute("acr:front", Sdf.ValueTypeNames.Float2).Set(Gf.Vec2f(*front))
+        prim.CreateAttribute("acr:dock", Sdf.ValueTypeNames.Float2).Set(Gf.Vec2f(*dock))
 
 
 if __name__ == "__main__":
