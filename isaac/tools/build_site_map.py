@@ -9,10 +9,9 @@ from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade, Vt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from acr.qr import QR
-from acr.site import (LOW_ROW, LOW_Z, POST, POSTS_X, RACK_D, RACK_H, STORE_Z, bay_slots, rack_rows,
-                      EAST_DX, EAST_ROWS, EAST_X, PILLARS, PILLAR_SIZE, WEST_ROWS, WEST_X,
-                      aisle_y, codes, free, load, rows,
-                      BOXES_D, BOXES_X, FRAME_W, FRAME_X, inbound_y, pps_y)
+from acr.site import (BOXES_D, BOXES_X, EAST_DX, EAST_X, FRAME_W, FRAME_X, LOW_ROW, LOW_Z, PILLARS, PILLAR_SIZE,
+                      POST, POSTS_X, RACK_D, RACK_H, STORE_Z, WEST_X, aisle_y, bay_slots, floor, inbound_y, load,
+                      pps_y, rack_rows)
 
 QR_SIZE, LINE = 0.072, 0.012
 MARGIN_W, MARGIN_E, MARGIN_Y = 4.0, 3.5, 3.0      # QR 바깥쪽 바닥. 작업대와 충전소 자리 (임시)
@@ -63,13 +62,7 @@ def build(stage, aisles):
     stations(stage, box, aisles)
 
     # 바닥 그리드: 이웃한 QR 을 잇는 선. 기둥에 막힌 QR 은 빼고, 선은 그 앞에서 끊는다. 모양만 있고 충돌체는 없다
-    points, lines = [], []
-    for xs, rr in ((WEST_X, rows(WEST_ROWS, aisles)), ([round(EAST_X + dx, 3) for dx in EAST_DX], rows(EAST_ROWS, aisles))):
-        have = {p for p in codes(xs, rr) if free(p)}
-        points += sorted(have, key=lambda p: (p[1], p[0]))
-        lines += [((a, y), (b, y)) for y in rr for a, b in zip(xs, xs[1:])]
-        lines += [((x, a), (x, b)) for x in xs for a, b in zip(rr, rr[1:])]
-        lines = [s for s in lines if free(s[0]) and free(s[1])]
+    points, lines = floor(aisles)
     grid = UsdGeom.PointInstancer.Define(stage, "/World/Zone/Grid")
     box("/World/Zone/Grid/Prototypes/line", (1, 1, 0.001), (0, 0, 0), (0.95, 0.55, 0.10), collide=False)
     # PointInstancer 의 크기는 원본에 곱해진다. 원본은 1 x 1 m

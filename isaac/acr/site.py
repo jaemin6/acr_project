@@ -120,3 +120,31 @@ def pps_y(aisles):
 def inbound_y(aisles):
     """입고 레일의 y. 도면의 이 구역에는 입고가 없어 PPS 가 없는 QR 줄에 임시로 두었다"""
     return [y for y in (0.0, 1.56, 9.2) if y <= (aisles - 1) * PITCH + 1e-6]
+
+
+# ===== 바닥 길: QR 을 꼭짓점으로 하는 그래프 =====
+NARROW_X = (10.982, 11.642)                      # 좁은 랙 칸 밑의 QR
+
+
+def rack_x():
+    """통로와 랙 밑의 QR x. 주고받는 단의 토트 자리 바로 밑이다"""
+    return sorted([x for i in range(len(POSTS_X) - 1) for x in bay_slots(i, True)] + list(NARROW_X))
+
+
+def floor(aisles):
+    """(QR 위치 목록, 이웃한 QR 을 잇는 선 목록)"""
+    west, east = rows(WEST_ROWS, aisles), rows(EAST_ROWS, aisles)
+    both = sorted(set(west) & set(east))             # 작업대 쪽과 랙 쪽의 줄이 만나는 곳
+    x_east = rack_x() + [round(EAST_X + dx, 3) for dx in EAST_DX]
+    points = [p for p in codes(WEST_X, west) + codes(x_east, east) if free(p)]
+    lines = []
+    for xs, ys in ((WEST_X, west), (x_east, east)):
+        lines += [((a, y), (b, y)) for y in ys for a, b in zip(xs, xs[1:])]
+        lines += [((x, a), (x, b)) for x in xs for a, b in zip(ys, ys[1:])]
+    lines += [((WEST_X[-1], y), (x_east[0], y)) for y in both]
+    return points, [s for s in lines if free(s[0]) and free(s[1])]
+
+
+def under_rack(p, aisles):
+    """랙 밑인지. 토트를 든 P40 은 지나갈 수 없다"""
+    return POSTS_X[0] < p[0] < POSTS_X[-1] and min(abs(p[1] - y) for y in aisle_y(aisles)) > AISLE_W / 2

@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from acr.site import AISLE_W, LOW_Z, POSTS_X, RACK_H, STORE_Z, EAST_ROWS, PITCH, RACK_D, WEST_ROWS, WEST_X, aisle_y, bay_slots, codes, free, load, rack_rows, rows, slots
+from acr.site import AISLE_W, LOW_Z, POSTS_X, RACK_H, STORE_Z, EAST_ROWS, PITCH, RACK_D, WEST_ROWS, WEST_X, aisle_y, bay_slots, codes, floor, free, load, rack_x, rack_rows, rows, slots
 
 ok = True
 
@@ -53,6 +53,23 @@ inside = all(0 <= (s.pos[1] - faces[s.row][0]) * faces[s.row][1] - 0.30 + 1e-6 a
              (s.pos[1] - faces[s.row][0]) * faces[s.row][1] + 0.30 <= RACK_D and
              POSTS_X[s.bay - 1] + 0.045 <= s.pos[0] - 0.2 and s.pos[0] + 0.2 <= POSTS_X[s.bay] - 0.045 for s in all_slots.values())
 check("토트가 랙 안에 들어감", inside)
+# 도면에서 잰 통로 안 QR
+check("통로 안의 QR", rack_x() == [6.562, 7.062, 7.562, 8.062, 8.772, 9.272, 9.772, 10.272, 10.982, 11.642, 12.352, 12.852,
+                                13.352, 13.852, 14.562, 15.062, 15.562, 16.062], f"{len(rack_x())}개")
+points, lines = floor(n)
+seen, todo = set(), [points[0]]
+near = {p: [] for p in points}
+for a, b in lines:
+    near[a].append(b)
+    near[b].append(a)
+while todo:
+    p = todo.pop()
+    if p not in seen:
+        seen.add(p)
+        todo += near[p]
+check("모든 QR 이 길로 이어짐", len(seen) == len(set(points)) == len(points), f"QR {len(points)}개, 선 {len(lines)}개")
+under = {(s.pos[0], s.pos[1]) for s in all_slots.values() if s.level == 1 and 0 <= s.pos[1] <= aisle_y(n)[-1]}
+check("주고받는 자리마다 밑에 QR 이 있음", under <= set(points), f"{len(under)}곳")
 for bad in ("0", "2.5", "넷", "true"):
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", encoding="utf-8") as f:
         f.write(f"aisles: {bad}\n")
