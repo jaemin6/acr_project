@@ -6,7 +6,7 @@
 """
 import math
 
-from .mission import Job, Mission
+from .mission import TRAVEL_LIFT, Job, Mission
 from .planner import Planner
 from .lifter import RAISE
 from .site import (LOW_ROW, AISLE_W, P40_CHARGERS, p40_home, POSTS_X, RS6_CLEAR_X, RS6_EDGE_X, RS6_MIN_X, RS6_ROAD_X, RS6_STOP_X,
@@ -108,6 +108,18 @@ class SiteMission(Mission):
         if bx > RS6_EDGE_X:
             self.road.shrink(bot.name, [(bx, y)])
         else:
+            self.road.leave(bot.name)
+
+    def rs6_rest(self, bot, fork, k, yaw):
+        """동쪽 끝 칸이나 동쪽 랙에서 일을 마쳤으면, 옆 통로로 넘어가는 길을 막지 않게 통로 안쪽으로 물러난다"""
+        yield from super().rs6_rest(bot, fork, k, yaw)
+        x, y = bot.pose2d()[0], self.aisles[k]
+        if bot.name in self.road.held and abs(x - self.ROAD_X) < self.ROAD_X - RS6_EDGE_X:
+            if fork.cmd["lift"] > TRAVEL_LIFT:
+                yield from fork.move(lift=TRAVEL_LIFT)
+            while not self.road.reserve(bot.name, [(x, y), (self.STOP_X, y)]):
+                yield
+            yield from bot.line(self.STOP_X, y, yaw)
             self.road.leave(bot.name)
 
     # --- RS6: 안쪽 토트를 꺼내거나 넣을 때 앞 토트를 로봇 선반에 잠깐 싣는다

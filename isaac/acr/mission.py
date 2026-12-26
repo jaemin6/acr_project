@@ -521,7 +521,7 @@ class Mission:
                     yield from self.rs6_move(bot, fork, k, yaw)
                     continue
                 if not self.can_work(bot, "rs6"):           # 충전소가 날 때까지 일을 받지 않는다
-                    yield from self.rs6_clear(bot, fork, k, yaw)
+                    yield from self.rs6_rest(bot, fork, k, yaw)
                     self.state[bot.name] = "일 없음"
                     yield
                     continue
@@ -534,7 +534,7 @@ class Mission:
                     yield from self.rs6_move(bot, fork, to, yaw, k)
                     k = to
                     continue
-                yield from self.rs6_clear(bot, fork, k, yaw)
+                yield from self.rs6_rest(bot, fork, k, yaw)
                 self.state[bot.name] = "일 없음"
                 yield
                 continue
@@ -575,6 +575,10 @@ class Mission:
         if self.zone[k] == bot.name:
             yield from bot.line(self.CLEAR_X + 0.1, self.aisles[k], yaw)
             self.exit(bot, k)
+
+    def rs6_rest(self, bot, fork, k, yaw):
+        """일이 없을 때 남을 막지 않는 곳에서 쉰다"""
+        yield from self.rs6_clear(bot, fork, k, yaw)
 
     def rs6_move(self, bot, fork, k, yaw, old=None):
         """통로 k 로 옮겨 간다: 동쪽 길로 나와서 옆으로 간 뒤 다시 통로로 들어간다. old 는 지금 있는 통로"""
