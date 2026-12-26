@@ -17,7 +17,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from acr.site import AISLE_W, LOW_Z, WEST_X, aisle_y, has_east, empty_y, inbound_y, load, outbound_y, pps_y, roads, slots
+from acr.site import AISLE_W, LOW_Z, WEST_X, aisle_y, has_east, empty_y, inbound_y, load, outbound_y, pps_y, roads, rs6_chargers, slots
 
 TOTE = (0.40, 0.60, 0.34)
 P40_W, P40_L, P40_H = 0.46, 0.66, 0.34           # 토트 밑으로 들어가는 P40. 리프트를 내린 높이
@@ -103,6 +103,17 @@ docks = [p.GetAttribute("acr:dock").Get() for p in root.GetChildren()]
 check("작업대 수", len(docks) == len(pps_y(n)) + len(inbound_y(n)) + len(outbound_y(n)) + len(empty_y(n)), f"PPS {len(pps_y(n))}곳, 입고 {len(inbound_y(n))}곳, 출고 {len(outbound_y(n))}곳, 공토트 {len(empty_y(n))}곳")
 qr = {(round(q[0], 3), round(q[1], 3)) for q in UsdGeom.PointInstancer.Get(stage, "/World/Zone/Qr").GetPositionsAttr().Get()}
 check("서는 자리마다 QR 이 있음", all((round(d[0], 3), round(d[1], 3)) in qr for d in docks))
+# RS6 는 통로에서 바퀴로만 위치를 재다가 QR 로 바로잡는다. QR 사이는 1 m, 정확히 서는 자리에서는 반 칸을 넘지 않아야 한다
+rs6 = Usd.Stage.Open(str(ROOT / "assets/robots/rs6.usd"))
+fork_x = rs6.GetPrimAtPath("/World/RS6/fork_rotate").GetAttribute("xformOp:translate").Get()[0]
+wide, far = [], []
+for k, y in enumerate(aisle_y(n)):
+    stops = {round(s.pos[0] + fork_x, 3) for s in all_slots.values() if (s.row - 1) // 2 == k} | {d[0] for _, d in rs6_chargers(n) if d[1] == y}
+    xs = sorted(q[0] for q in qr if abs(q[1] - y) < 0.01)
+    far += [(k + 1, x) for x in stops if min(abs(x - q) for q in xs) > 0.5]
+    wide += [(k + 1, a, b) for a, b in zip(xs, xs[1:]) if b - a > 1.01 and a < max(stops)]
+check("RS6 가 서는 자리 옆에 QR 이 있음", not far, f"반 칸보다 먼 곳 {len(far)} {sorted(far)[:3]}, 먼 틈 {wide[:3]}")
+check("RS6 통로의 QR 사이가 1 m 안쪽", not wide, f"{len(wide)}곳")
 check("P40 이 들어갈 수 있음", not any(hits((-P40_L / 2, d[1] - 0.22, 0.03), (WEST_X[1], d[1] + 0.22, P40_H)) for d in docks))
 check("토트가 안 걸림", not any(hits((-TOTE[1] / 2, d[1] - TOTE[0] / 2, d[2] + 0.001), (TOTE[1] / 2, d[1] + TOTE[0] / 2, d[2] + TOTE[2])) for d in docks))
 lanes = hits((WEST_X[1] - 0.33, -3, 0), (WEST_X[-1], 15, 2))
