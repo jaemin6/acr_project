@@ -14,6 +14,7 @@ parser.add_argument("--inbound", type=float, help="입고 간격 (초). 없으�
 parser.add_argument("--seed", type=int, help="토트 배치와 주문 순서. 없으면 robots.yaml 값")
 parser.add_argument("--battery", nargs="*", default=[], help="배터리를 켜고 처음 잔량을 정한다. 예: RS6_02=29")
 parser.add_argument("--without", nargs="*", default=[], help="빼고 돌릴 로봇 이름")
+parser.add_argument("--config", default="robots.yaml", help="configs 폴더의 설정 파일. 도면 맵은 site.yaml")
 args, _ = parser.parse_known_args()
 
 from isaacsim import SimulationApp
@@ -37,7 +38,7 @@ from acr.sim import IsaacEnv
 
 
 def main():
-    cfg = load_config(ROOT / "configs" / "robots.yaml", ROOT)
+    cfg = load_config(ROOT / "configs" / args.config, ROOT)
     for n in args.without:
         del cfg["robots"][n]
     for item in args.battery:
@@ -65,7 +66,7 @@ def main():
         ctl.update()
         pos = {n: r.true_pose()[:2] for n, r in p40.items()}
         for n, p in pos.items():
-            if math.dist(p, last[n]) > 0.05 or math.dist(p, home[n]) < 0.3 or m.state[n] == "충전":
+            if math.dist(p, last[n]) > 0.05 or math.dist(p, home[n]) < 0.3 or m.state[n] in ("충전", "작업대", "일 없음"):
                 last[n], since[n] = p, m.t
             longest[n] = max(longest[n], m.t - since[n])
             if m.t - since[n] > args.stuck:

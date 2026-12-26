@@ -1,0 +1,25 @@
+# 도면 맵 설정. 여기에 없는 값은 robots.yaml 을 따른다
+# 실행: <Isaac Sim 폴더>/python.sh main.py --config site.yaml
+base: robots.yaml
+
+settings:
+  map: assets/env/site_map.usd
+
+totes:
+  fill: 0.25                 # 보관 자리 2944곳 중 약 740개. 더 채우면 느려진다
+
+flow:
+  return_ratio: 1.0          # 이 구역에는 출고 레일이 없어 작업한 토트는 모두 랙으로 돌아간다
+
+# P40 은 랙 밑(acr/site.py 의 P40_HOME), RS6 는 통로마다 한 대씩 서쪽을 보고 시작한다
+robots:
+  P40_01: {type: p40, start: [9.772, 1.56, 0]}
+  P40_02: {type: p40, start: [9.772, 5.38, 0]}
+  P40_03: {type: p40, start: [9.772, 9.2, 0]}
+  P40_04: {type: p40, start: [11.642, 1.56, 0]}
+  P40_05: {type: p40, start: [11.642, 5.38, 0]}
+  P40_06: {type: p40, start: [11.642, 9.2, 0]}
+  RS6_01: {type: rs6, start: [14.5, 0, 180]}
+  RS6_02: {type: rs6, start: [14.5, 3.82, 180]}
+  RS6_03: {type: rs6, start: [14.5, 7.64, 180]}
+  RS6_04: {type: rs6, start: [14.5, 11.46, 180]}

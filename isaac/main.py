@@ -1,8 +1,14 @@
 """ACR 시뮬레이션 실행 파일.
 
 실행:  <Isaac Sim 폴더>/python.sh main.py     (pip 설치라면 python main.py)
-설정:  configs/robots.yaml
+설정:  configs/robots.yaml, 도면 맵은 --config site.yaml
 """
+import argparse
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--config", default="robots.yaml", help="configs 폴더의 설정 파일")
+args, _ = parser.parse_known_args()
+
 from isaacsim import SimulationApp
 
 app = SimulationApp({"headless": False, "width": 1280, "height": 720})
@@ -23,7 +29,7 @@ from acr.sim import IsaacEnv
 
 
 def run():
-    cfg = load_config(ROOT / "configs" / "robots.yaml", ROOT)
+    cfg = load_config(ROOT / "configs" / args.config, ROOT)
     stage = build_scene(app, cfg)
     env = IsaacEnv(stage, cfg["settings"]["show_lidar"])
     ctl = Controller(env, cfg)

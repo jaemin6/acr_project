@@ -14,9 +14,20 @@ BATTERY = dict(enabled=False, start=100.0, drain_move=0.05, drain_idle=0.01, cha
                idle_low=60.0, idle_time=300.0, idle_max=1, urgent_low=30.0, urgent_full=50.0, stop_low=25.0)
 
 
-def load_config(path, root):
+def read(path):
+    """설정 파일을 읽는다. base 가 있으면 그 파일을 먼저 읽고 다른 값만 덮어쓴다. robots 는 통째로 바꾼다"""
     with open(path, encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
+    if "base" not in cfg:
+        return cfg
+    out = read(path.parent / cfg.pop("base"))
+    for key, value in cfg.items():
+        out[key] = value if key == "robots" else {**(out.get(key) or {}), **value}
+    return out
+
+
+def load_config(path, root):
+    cfg = read(path)
     cfg["settings"] = {**SETTINGS, **cfg["settings"]}
     cfg["settings"]["pose"] = os.environ.get("ACR_POSE", cfg["settings"]["pose"])      # 시험할 때 바꿔 보기 쉽게
     cfg["totes"] = {**TOTES, **(cfg.get("totes") or {})}

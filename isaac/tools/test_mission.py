@@ -13,6 +13,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--flow", choices=("inbound", "ship", "return"), default="inbound")
 parser.add_argument("--count", type=int, default=1, help="처리할 토트 수")
 parser.add_argument("--limit", type=float, default=300.0, help="토트 하나당 제한 시간 (시뮬레이션 초)")
+parser.add_argument("--config", default="robots.yaml", help="configs 폴더의 설정 파일. 도면 맵은 site.yaml")
 args, _ = parser.parse_known_args()
 
 from isaacsim import SimulationApp
@@ -37,7 +38,7 @@ PLACE_TOL = 0.02      # 보관 위치 허용 오차 (m)
 
 
 def main():
-    cfg = load_config(ROOT / "configs" / "robots.yaml", ROOT)
+    cfg = load_config(ROOT / "configs" / args.config, ROOT)
     inbound = args.flow == "inbound"
     cfg["flow"].update(inbound_max=args.count if inbound else 0, orders_max=0 if inbound else args.count,
                        inbound_every=20.0, return_ratio=1.0 if args.flow == "return" else 0.0)
