@@ -8,6 +8,7 @@
 """
 import argparse
 import math
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -43,6 +44,16 @@ class View:
                 n.create_subscription(Route, f"/{r}/plan", lambda m, k=(r, "plan"): self.got.__setitem__(k, m), 10)
         self.pub = n.create_publisher(MarkerArray, "/acr/markers", 10)
         n.create_timer(0.1, self.draw)
+        self.hint = n.create_timer(8.0, self.check)
+
+    def check(self):
+        """시뮬레이션이 안 보이면 이유를 찾을 수 있게 알려 준다. 받기 시작하면 그만둔다"""
+        if self.got:
+            print("[화면] 시뮬레이션과 연결됨", flush=True)
+            self.hint.cancel()
+        else:
+            print("[화면] 시뮬레이션에서 오는 것이 없습니다. main.py 를 --ros 로 켰는지, 두 터미널의 ROS_DOMAIN_ID 가 같은지 "
+                  f"확인하세요 (여기는 {os.environ.get('ROS_DOMAIN_ID', '0')})", flush=True)
 
     def color(self, r):
         state = self.got[r, "state"].data if (r, "state") in self.got else ""
