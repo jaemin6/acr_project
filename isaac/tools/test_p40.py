@@ -25,20 +25,20 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from acr.config import load_config
+from acr.grid import DOCK_ENTRY as ENTRY, LANES
 from acr.lifter import RAISE, Lifter
 from acr.robot import Robot
 from acr.scene import build_scene
 from acr.sim import IsaacEnv
 from acr.totes import TOTES, read_slots
 
-CORRIDOR_X, ENTRY = -1.6, 1.3     # P40 통로의 x, 도크 앞에서 멈추는 거리
 PLACE_TOL = 0.02                  # 놓은 위치 허용 오차 (m)
 
 
 def main():
     cfg = load_config(ROOT / "configs" / "robots.yaml", ROOT)
     cfg["totes"].update(fill=1.0, fill_bottom=True, mass=[30.0, 30.0])
-    cfg["robots"] = {"P40_01": dict(type="p40", start=[CORRIDOR_X, -2.0, 90], route=[])}
+    cfg["robots"] = {"P40_01": dict(type="p40", start=[LANES[1], -2.0, 90], route=[])}
     stage = build_scene(app, cfg)
     env = IsaacEnv(stage, show_lidar=False)
     env.run_fast()
@@ -102,13 +102,13 @@ def main():
         out, yaw = (s.pos[0], ay), math.copysign(math.pi / 2, s.pos[1] - ay)
 
         def to_rack(take):
-            yield from bot.go(CORRIDOR_X, bot.pose2d()[1])
-            yield from bot.go(CORRIDOR_X, ay)
+            yield from bot.go(LANES[1], bot.pose2d()[1])
+            yield from bot.go(LANES[1], ay)
             yield from visit(*s.pos[:2], out, yaw, tote, take)
 
         def to_dock(take):
-            yield from bot.go(CORRIDOR_X, bot.pose2d()[1])
-            yield from bot.go(CORRIDOR_X, dock[1])
+            yield from bot.go(LANES[1], bot.pose2d()[1])
+            yield from bot.go(LANES[1], dock[1])
             yield from visit(*dock[:2], dock_out, math.pi, tote, take)
 
         if not (run(f"{name} 랙에서 들기", to_rack(True), tote, None)

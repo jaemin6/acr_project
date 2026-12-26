@@ -1,10 +1,12 @@
 """Isaac Sim 과 직접 통신하는 부분 (위치 읽기, 레이캐스트, 바퀴 구동, 재생 상태)."""
+import math
+
 import carb
 import carb.settings
 import omni.kit.app
 import omni.timeline
 from omni.physx import get_physx_scene_query_interface, get_physx_simulation_interface
-from pxr import PhysicsSchemaTools, Usd, UsdGeom, UsdPhysics, UsdUtils
+from pxr import Gf, PhysicsSchemaTools, Usd, UsdGeom, UsdPhysics, UsdUtils
 
 
 class IsaacEnv:
@@ -62,6 +64,12 @@ class IsaacEnv:
         """멈춰서 잠든 물체를 깨운다. 잠든 물체는 밑의 컨베이어가 움직여도 반응하지 않는다"""
         stage_id = UsdUtils.StageCache.Get().GetId(self.stage).ToLongInt()
         get_physx_simulation_interface().wake_up(stage_id, PhysicsSchemaTools.sdfPathToInt(path))
+
+    def wheel_angle(self, root, side):
+        """차체에 대해 바퀴가 돌아간 각도 (rad, -pi ~ pi). 엔코더 값으로 쓴다"""
+        z = self.pose(f"{root}/{side}_wheel").TransformDir(Gf.Vec3d(0, 0, 1))
+        r = self.pose(root + "/base_link").GetInverse().TransformDir(z)
+        return math.atan2(r[0], r[2])
 
     def set_wheels(self, root, left, right):
         """바퀴 목표 속도 (도/초)"""

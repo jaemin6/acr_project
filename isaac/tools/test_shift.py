@@ -51,7 +51,7 @@ def main():
             ctl.update()
             up = env.pose(bot.base).TransformDir((0, 0, 1))[2]
             tilt = max(tilt, math.degrees(math.acos(min(1.0, up))))
-        x, y, yaw = bot.pose2d()
+        x, y, yaw = bot.true_pose()
         off, turn = abs(y - m.aisles[k]), abs(math.degrees(yaw))
         ok = bool(done) and off < POS_TOL and turn < YAW_TOL
         print(f"[테스트] {k + 1}번 통로로: {bot.error or ('도착' if done else '시간 초과')}, {m.t - t0:.0f}초, "

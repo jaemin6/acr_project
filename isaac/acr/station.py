@@ -11,9 +11,10 @@ class Station:
         prim = env.stage.GetPrimAtPath(path)
         self.kind = prim.GetAttribute("acr:kind").Get()
         self.dock = tuple(prim.GetAttribute("acr:dock").Get())
-        self.belt_end = tuple(prim.GetAttribute("acr:beltEnd").Get())
+        end = prim.GetAttribute("acr:beltEnd").Get()       # 도면 맵의 PPS 에는 컨베이어가 없다
+        self.belt_end = tuple(end) if end else None
         self.belts = [PhysxSchema.PhysxSurfaceVelocityAPI(env.stage.GetPrimAtPath(f"{path}/{n}"))
-                      for n in ("rail_0", "rail_1", "belt")]
+                      for n in ("rail_0", "rail_1", "belt") if end]
         self.reset()
 
     def reset(self):

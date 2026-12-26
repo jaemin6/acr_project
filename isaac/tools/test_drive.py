@@ -62,12 +62,12 @@ def test_manual(env, ctl, names):
         while env.time() < end - MEASURE:
             tick(ctl)
         t0 = env.time()
-        last = {n: ctl.robots[n].pose2d() for n in names}
+        last = {n: ctl.robots[n].true_pose() for n in names}
         move = {n: [0.0, 0.0, 0.0] for n in names}
         while env.time() < end:
             tick(ctl)
             for n in names:
-                (x0, y0, a0), p = last[n], ctl.robots[n].pose2d()
+                (x0, y0, a0), p = last[n], ctl.robots[n].true_pose()
                 dx, dy = p[0] - x0, p[1] - y0
                 move[n][0] += math.cos(a0) * dx + math.sin(a0) * dy
                 move[n][1] += -math.sin(a0) * dx + math.cos(a0) * dy
@@ -102,11 +102,11 @@ def test_auto(env, ctl, names):
             if n not in done and r.wp >= len(r.route):
                 done[n] = not r.cancelled
             if log:
-                x, y, yaw = r.pose2d()
+                x, y, yaw = r.true_pose()
                 print(f"[테스트] {env.time():5.1f}s {n}: ({x:+.2f}, {y:+.2f}) "
                       f"{math.degrees(yaw):+.0f}도 목표 {r.wp}/{len(r.route)}", flush=True)
     for n in names:
-        x, y, _ = ctl.robots[n].pose2d()
+        x, y, _ = ctl.robots[n].true_pose()
         state = {True: "경로 완료, 통과", False: "장애물로 중단, 실패", None: "시간 초과, 실패"}[done.get(n)]
         print(f"[테스트] {n} 자동 주행: {state} ({env.time():.1f}s, 위치 {x:+.2f}, {y:+.2f})", flush=True)
     return {n for n in names if not done.get(n)}
@@ -124,7 +124,7 @@ def main():
     cfg["robots"] = {n: cfg["robots"][n] for n in names}
     cfg["flow"]["enabled"] = False
     # 넓은 곳에서 시험한다: P40 은 서쪽 통로, RS6 는 동쪽 통로
-    lanes = {"p40": (-1.6, -2.0, 8.0), "rs6": (16.8, 1.0, 8.0)}
+    lanes = {"p40": (-1.6, -2.0, 8.0), "rs6": (17.0, 1.0, 8.0)}
     for r in cfg["robots"].values():
         x, y0, y1 = lanes[r["type"]]
         r.update(start=[x, y0, 90], route=[(x, y1), (x, y0)])

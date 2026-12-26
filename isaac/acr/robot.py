@@ -4,8 +4,11 @@ import math
 from pxr import Gf
 
 from .axes import TaskError
+from .localizer import Localizer
+from .qr import Reader, find_qr
 
 SIDE_MARGIN = 0.05
+ROAD_MARGIN = 0.02    # 점유한 길을 따라갈 때. 도면 맵의 랙 다리는 차체 옆 40 mm 에 있다
 WP_TOL = 0.15          # 목표에 도착했다고 보는 거리
 TURN_ONLY_ERR = 0.15   # 방향 오차가 이보다 크면 제자리 회전
 INF = float("inf")
@@ -24,6 +27,9 @@ class Robot:
         self.env, self.name, self.cfg = env, name, rtype
         self.scan_dt = 1.0 / settings["scan_hz"]
         self.manual_acc = settings["manual_acc"]
+        self.estimated = settings["pose"] == "estimated"
+        self.qr_dt, self.qr_sd = 1.0 / settings["qr_hz"], (settings["qr_pos_sd"], math.radians(settings["qr_yaw_sd"]))
+        self.qr = Reader(find_qr(env.stage), *self.qr_sd, seed=name)
         self.root = "/World/" + name
         self.base = self.root + "/base_link"
         self.lidars = env.lidars(self.base)
@@ -36,15 +42,18 @@ class Robot:
 
     def reset(self):
         self.v = self.w = 0.0
-        self.front, self.back = (INF, ""), (INF, "")   # (여유 거리, 물체 경로)
-        self.next_scan = 0.0
+        self.near = {m: [(INF, ""), (INF, "")] for m in (SIDE_MARGIN, ROAD_MARGIN)}   # 옆 여유 -> 앞뒤의 (여유 거리, 물체 경로)
+        self.next_scan = self.next_qr = 0.0
         self.hits = []
         self.blocked_t = self.stuck_t = 0.0
         self.stuck_warned = False
         self.last_pos = None
+        self.pose_err = [0.0, 0.0]              # 채점용: 추정 위치의 가장 큰 오차 (m, rad)
+        self.loc, self.wheels = None, None     # 엔코더와 QR 로 계산한 위치, 지난번 바퀴 각도
         self.keys.clear()
         self.task, self.error = None, None
-        self.cmd, self.safe = (0.0, 0.0), True
+        self.loaded = False                     # 토트를 들었는지. 임무가 매 프레임 알려 준다
+        self.cmd, self.safe, self.limit = (0.0, 0.0), True, None
         self.restart()
 
     def restart(self):
@@ -81,10 +90,19 @@ class Robot:
                 return None
         return None
 
+    @property
+    def front(self):
+        return self.near[SIDE_MARGIN if self.limit is None else ROAD_MARGIN][0]
+
+    @property
+    def back(self):
+        return self.near[SIDE_MARGIN if self.limit is None else ROAD_MARGIN][1]
+
     def scan(self):
         c = self.cfg
         inv = self.env.pose(self.base).GetInverse()
-        front, back, pts = (INF, ""), (INF, ""), []
+        # 길 여유는 움직이기 시작할 때 정해지므로 두 여유를 모두 재 둔다
+        near, pts = {m: [(INF, ""), (INF, "")] for m in (SIDE_MARGIN, ROAD_MARGIN)}, []
         for L in self.lidars:
             m = self.env.pose(L["path"])
             o = m.ExtractTranslation()
@@ -99,19 +117,36 @@ class Robot:
                 p = o + d * h[0]
                 pts.append(p)
                 r = inv.Transform(p)
-                if abs(r[1]) <= c["half_w"] + SIDE_MARGIN:
-                    if r[0] > c["front"]:
-                        front = min(front, (r[0] - c["front"], h[1]))
-                    elif r[0] < -c["back"]:
-                        back = min(back, (-r[0] - c["back"], h[1]))
-        self.front, self.back, self.hits = front, back, pts
+                for margin, ends in near.items():
+                    if abs(r[1]) <= c["half_w"] + margin:
+                        if r[0] > c["front"]:
+                            ends[0] = min(ends[0], (r[0] - c["front"], h[1]))
+                        elif r[0] < -c["back"]:
+                            ends[1] = min(ends[1], (-r[0] - c["back"], h[1]))
+        self.near, self.hits = near, pts
 
     # --- 속도 명령
     def pose2d(self):
+        """로봇이 알고 있는 자기 위치. 움직일 때는 이것만 쓴다"""
+        if self.estimated and self.loc:
+            return self.loc.x, self.loc.y, self.loc.yaw
+        return self.true_pose()
+
+    def true_pose(self):
+        """시뮬레이터의 실제 위치. 센서를 흉내 내거나 채점할 때만 쓴다"""
         m = self.env.pose(self.base)
         p = m.ExtractTranslation()
         x = m.TransformDir(Gf.Vec3d(1, 0, 0))
         return p[0], p[1], math.atan2(x[1], x[0])
+
+    def read_encoder(self):
+        """바퀴가 돈 만큼 추정 위치를 옮긴다. 출발 위치만 시뮬레이터에서 받는다"""
+        now = [self.env.wheel_angle(self.root, side) for side in ("left", "right")]
+        if self.loc is None:
+            self.loc = Localizer(self.cfg["track"], self.cfg["wheel_r"], self.true_pose())
+        else:
+            self.loc.step(*(wrap(a - b) for a, b in zip(now, self.wheels)))
+        self.wheels = now
 
     def auto_cmd(self):
         c = self.cfg
@@ -140,7 +175,7 @@ class Robot:
         self.task, self.error, self.mode = task, None, "task"
 
     def task_cmd(self):
-        self.cmd, self.safe = (0.0, 0.0), True
+        self.cmd, self.safe, self.limit = (0.0, 0.0), True, None
         if self.task:
             try:
                 next(self.task)
@@ -161,9 +196,11 @@ class Robot:
             self.cmd = (0.0, clamp(3.0 * err, -lim, lim))
             yield
 
-    def line(self, x, y, yaw, vmax=None, safe=True, tol=0.004):
-        """yaw 방향을 유지하며 (x, y) 까지 직선으로 간다. 목표가 뒤에 있으면 후진한다"""
-        vmax = min(vmax or self.cfg["vmax"], self.cfg["vmax"])
+    def line(self, x, y, yaw, vmax=None, safe=True, tol=0.004, within=False):
+        """yaw 방향을 유지하며 (x, y) 까지 직선으로 간다. 목표가 뒤에 있으면 후진한다.
+        within 이면 라이다로 (x, y) 까지만 본다. 그 뒤에 선 로봇은 길을 점유할 때 이미 피했다"""
+        top = self.cfg.get("vload", self.cfg["vmax"]) if self.loaded else self.cfg["vmax"]
+        vmax = min(vmax or top, top)
         ux, uy = math.cos(yaw), math.sin(yaw)
         while True:
             px, py, a = self.pose2d()
@@ -176,7 +213,7 @@ class Robot:
             # 직선으로 되돌아가는 방향으로 조금 틀고, 목표 가까이에서는 방향만 맞춘다
             turn = -clamp(1.5 * left, -0.3, 0.3) * math.copysign(min(1.0, abs(along) / 0.3), v)
             self.cmd = (v, clamp(2.5 * wrap(yaw + turn - a), -self.cfg["wmax"], self.cfg["wmax"]))
-            self.safe = safe
+            self.safe, self.limit = safe, abs(along) if within else None
             yield
 
     def go(self, x, y, vmax=None):
@@ -197,6 +234,8 @@ class Robot:
         """진행 방향 장애물에 따라 감속하거나 정지"""
         c = self.cfg
         clear, obj = self.front if v > 0 else self.back
+        if self.limit is not None and clear > self.limit + 0.02:
+            return v                             # 이번에 멈출 자리보다 뒤에 있는 물체. 충전기는 멈출 자리에서 3 cm 뒤에 있다
         if v == 0 or clear > c["stop"]:
             self.blocked_t = 0.0
             self.msgs.pop("safety", None)
@@ -216,10 +255,19 @@ class Robot:
     # --- 매 프레임
     def step(self, dt, t):
         c = self.cfg
-        if t >= self.next_scan:
+        self.read_encoder()
+        if t >= self.next_qr:
+            self.next_qr = t + self.qr_dt
+            seen = self.qr.read(self.true_pose())
+            if seen:
+                self.loc.correct(seen, *self.qr_sd)
+        x, y, yaw = self.true_pose()
+        self.pose_err = [max(self.pose_err[0], math.hypot(self.loc.x - x, self.loc.y - y)),
+                         max(self.pose_err[1], abs(wrap(self.loc.yaw - yaw)))]
+        v, w = {"auto": self.auto_cmd, "task": self.task_cmd, "manual": self.manual_cmd}[self.mode]()
+        if t >= self.next_scan and (v or self.v):        # 앞뒤로 움직일 때만 잰다. 서 있다가 출발할 때는 먼저 재고 나서 움직인다
             self.scan()
             self.next_scan = t + self.scan_dt
-        v, w = {"auto": self.auto_cmd, "task": self.task_cmd, "manual": self.manual_cmd}[self.mode]()
         if self.mode != "task" or self.safe:
             v = self.safe_speed(v, dt)
 
@@ -236,7 +284,7 @@ class Robot:
 
     def check_stuck(self, dt):
         """속도를 줬는데 3초 동안 2 cm 도 못 움직이면 경고"""
-        x, y, _ = self.pose2d()
+        x, y, _ = self.true_pose()
         if (abs(self.v) <= 0.2 or self.last_pos is None
                 or math.hypot(x - self.last_pos[0], y - self.last_pos[1]) >= 0.02):
             self.stuck_t, self.last_pos = 0.0, (x, y)

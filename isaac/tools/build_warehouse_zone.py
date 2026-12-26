@@ -4,7 +4,14 @@
 # 랙 칸 크기와 두 줄씩 붙는 배치는 인천4 2F 도면(24RACK)을 따르고,
 # 통로는 도면(1.03~1.39 m)보다 조금 넓혔다. 랙 높이와 작업 구역은 임시 값이다.
 import math
+import sys
+from pathlib import Path
+
 from pxr import PhysxSchema, Usd, UsdGeom, UsdPhysics, UsdShade, Gf, Sdf, Vt
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from acr.grid import CELL, ORIGIN, P40_CHARGERS, RS6_CHARGER_X, STATIONS
+from acr.qr import QR
 
 # ===== 규모 =====
 BAYS, AISLES = 10, 4              # 한 줄의 랙 칸 수, 통로 수 (랙 줄 수 = 통로 수 x 2)
@@ -16,18 +23,16 @@ LEVELS, LEVEL_Z0, LEVEL_PITCH = 5, 0.37, 0.543   # 단 수, 맨 아래 단 윗�
 SLOTS = 2                         # 한 단에 놓는 토트 수
 LEG, SHELF_T = 0.04, 0.02
 RAIL_IN, RAIL_OUT, RAIL_T = 0.17, 0.31, 0.01     # 맨 아래 단 레일: 토트 중심에서 안쪽, 바깥쪽 거리, 두께
-WEST, EAST, SOUTH, NORTH = 8.0, 6.0, 4.0, 3.0    # 랙 바깥 바닥 여백
-DOCK_X = -4.5                     # 작업 구역에서 P40 이 토트를 싣고 내리는 위치
+WEST, EAST, SOUTH, NORTH = 10.0, 7.5, 6.5, 3.0    # 랙 바깥 바닥 여백
 BELT_L = 2.4                      # 컨베이어 길이
-# (이름, 종류, y)
-STATIONS = [("IN_1", "inbound", 0.6), ("PPS_1", "pps", 4.0), ("PPS_2", "pps", 7.4)]
-CHARGER_FRONT_Y = -0.35           # P40 이 충전소 앞에서 방향을 돌리는 y. 북쪽에서 남쪽을 보고 들어간다
-CHARGERS = {"P40": [(-5.9, -2.6), (-7.1, -2.6)], "RS6": []}    # RS6 는 통로마다 하나씩 (AISLE_Y 뒤에서 채움)
+QR_SIZE = 0.08
+# 작업 구역과 충전소, 로봇이 다니는 길의 위치는 acr/grid.py 에 있다
 
 # ===== 랙 좌표 (왼쪽 아래 모서리)와 통로 중심 =====
 PAIR = 2 * RACK_D + AISLE_W       # 통로 하나와 양옆 랙이 차지하는 폭
 AISLE_Y = [k * PAIR + RACK_D + AISLE_W / 2 for k in range(AISLES)]
-CHARGERS["RS6"] = [(19.9, y) for y in AISLE_Y]   # 통로에서 곧장 들어간다. 랙과의 사이는 RS6 가 옆 통로로 넘어가는 길
+# 종류 -> [(앞, 충전하는 자리)]. P40 은 북쪽에서 남쪽을 보고, RS6 는 통로에서 동쪽을 보고 곧장 들어간다
+CHARGERS = {"P40": P40_CHARGERS, "RS6": [((RS6_CHARGER_X[0], y), (RS6_CHARGER_X[1], y)) for y in AISLE_Y]}
 RACKS = [(b * RACK_W, k * PAIR + dy) for k in range(AISLES)
          for dy in (0.0, RACK_D + AISLE_W) for b in range(BAYS)]
 
@@ -145,7 +150,7 @@ def belt(path, size, pos, color):
 
 
 STEEL, RUBBER, FRAME = (0.55, 0.57, 0.60), (0.06, 0.06, 0.07), (0.20, 0.22, 0.26)
-for name, kind, y in STATIONS:
+for name, kind, (DOCK_X, y) in STATIONS:
     root = "/World/Zone/Stations/" + name
     prim = UsdGeom.Xform.Define(stage, root).GetPrim()
     prim.CreateAttribute("acr:kind", Sdf.ValueTypeNames.String).Set(kind)
@@ -179,24 +184,45 @@ for name, kind, y in STATIONS:
 
 # 충전소
 for kind, points in CHARGERS.items():
-    for k, (x, y) in enumerate(points):
+    for k, (front, dock) in enumerate(points):
         root = f"/World/Zone/Chargers/{kind}_{k + 1}"
         prim = UsdGeom.Xform.Define(stage, root).GetPrim()
         w, d = (0.45, 0.25) if kind == "P40" else (0.25, 0.45)
+        # 로봇이 충전하는 자리에서 로봇 앞 길이와 틈 3 cm 를 두고 충전기를 세운다
+        x, y = (dock[0], dock[1] - 0.32 - 0.03 - d / 2) if kind == "P40" else (dock[0] + 0.90 + 0.03 + w / 2, dock[1])
         box(root + "/body", (w, d, 0.70), (x, y, 0.35), (0.88, 0.89, 0.90))
         box(root + "/light", (w * 0.7, d + 0.01, 0.03) if kind == "P40" else (0.26, 0.30, 0.03),
             (x, y, 0.60), (0.1, 0.9, 0.3), collide=False)
         prim.CreateAttribute("acr:kind", Sdf.ValueTypeNames.String).Set(kind.lower())
-        if kind == "RS6":
-            dock_x = x - w / 2 - 0.90 - 0.03          # 충전기 앞면 - RS6 앞 길이 - 틈 3 cm
-            prim.CreateAttribute("acr:front", Sdf.ValueTypeNames.Float2).Set(Gf.Vec2f(dock_x - 1.3, y))
-            prim.CreateAttribute("acr:dock", Sdf.ValueTypeNames.Float2).Set(Gf.Vec2f(dock_x, y))
-            box(root + "/pad", (1.8, 1.0, 0.004), (dock_x, y, 0.002), (0.1, 0.6, 0.3), collide=False)
-        else:
-            dock_y = y + d / 2 + 0.32 + 0.03          # 충전기 앞면 + P40 앞 길이 + 틈 3 cm
-            prim.CreateAttribute("acr:front", Sdf.ValueTypeNames.Float2).Set(Gf.Vec2f(x, CHARGER_FRONT_Y))
-            prim.CreateAttribute("acr:dock", Sdf.ValueTypeNames.Float2).Set(Gf.Vec2f(x, dock_y))
-            box(root + "/pad", (0.6, 0.8, 0.004), (x, dock_y, 0.002), (0.1, 0.6, 0.3), collide=False)
+        prim.CreateAttribute("acr:front", Sdf.ValueTypeNames.Float2).Set(Gf.Vec2f(*front))
+        prim.CreateAttribute("acr:dock", Sdf.ValueTypeNames.Float2).Set(Gf.Vec2f(*dock))
+        box(root + "/pad", (0.6, 0.8, 0.004) if kind == "P40" else (1.8, 1.0, 0.004), (*dock, 0.002), (0.1, 0.6, 0.3), collide=False)
+
+# 바닥 격자: 칸의 꼭짓점마다 QR 하나. 선과 QR 은 모양만 있고 충돌체는 없다
+def ticks(lo, hi, k):
+    """벽에서 0.3 m 안쪽에 있는 격자선 위치"""
+    first = math.ceil((lo + 0.3 - ORIGIN[k]) / CELL[k])
+    return [ORIGIN[k] + n * CELL[k] for n in range(first, math.floor((hi - 0.3 - ORIGIN[k]) / CELL[k]) + 1)]
+
+
+gx, gy = ticks(fx0, fx1, 0), ticks(fy0, fy1, 1)
+for k, x in enumerate(gx):
+    box(f"/World/Zone/Grid/x_{k}", (0.012, gy[-1] - gy[0], 0.001), (x, (gy[0] + gy[-1]) / 2, 0.001), (0.35, 0.37, 0.40), collide=False)
+for k, y in enumerate(gy):
+    box(f"/World/Zone/Grid/y_{k}", (gx[-1] - gx[0], 0.012, 0.001), ((gx[0] + gx[-1]) / 2, y, 0.001), (0.35, 0.37, 0.40), collide=False)
+# 무늬는 모두 같고, 번호와 위치는 속성으로 읽는다
+codes = [(x, y) for y in gy for x in gx]
+inst = UsdGeom.PointInstancer.Define(stage, QR)
+UsdGeom.Xform.Define(stage, QR + "/Prototypes/code")
+box(QR + "/Prototypes/code/plate", (QR_SIZE, QR_SIZE, 0.001), (0, 0, 0), (1, 1, 1), collide=False)
+cell = QR_SIZE / 8
+for k, (i, j, w) in enumerate([(-2, -2, 2), (-2, 2, 2), (2, 2, 2), (0, 0, 1), (1, -2, 1), (2, -1, 1), (0, 2, 1), (-2, 0, 1)]):
+    box(f"{QR}/Prototypes/code/dot_{k}", (w * cell, w * cell, 0.001), (i * cell, j * cell, 0.001), (0, 0, 0), collide=False)
+inst.CreatePrototypesRel().SetTargets([Sdf.Path(QR + "/Prototypes/code")])
+inst.CreatePositionsAttr(Vt.Vec3fArray([Gf.Vec3f(x, y, 0.005) for x, y in codes]))      # 표지판과 충전 자리(4 mm)보다 위
+inst.CreateProtoIndicesAttr(Vt.IntArray([0] * len(codes)))
+inst.CreateIdsAttr(Vt.Int64Array(list(range(1, len(codes) + 1))))
+print(f"바닥 QR {len(codes)}개 ({len(gx)} x {len(gy)}, 칸 {CELL[0]} x {CELL[1]} m)")
 
 print(f"구역 생성 완료: 랙 {len(RACKS)}개 ({BAYS}칸 x {AISLES * 2}줄 x {LEVELS}단), "
       f"통로 {[round(y, 3) for y in AISLE_Y]}, 작업 구역 {[n for n, _, _ in STATIONS]}")
