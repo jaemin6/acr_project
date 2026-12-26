@@ -314,8 +314,16 @@ class SiteMission(Mission):
         if hasattr(job.dst, "id"):
             yield from self.p40_store(bot, lift, job)
             return
-        # PPS: 토트를 든 채로 작업이 끝날 때까지 서 있는다
-        yield from self.p40_trip(bot, job.dst.dock, k)
+        # PPS: 토트를 든 채로 작업이 끝날 때까지 서 있는다. 들었어도 떠나기 전에는 자리가 비지 않았다.
+        # 먼저 비우면 RS6 가 그 자리에 다른 토트를 넣으면서 기다리던 P40 을 민다
+        spot = job.src.id if k is not None else None
+        if spot:
+            self.where[spot] = "예약"
+        for _ in self.p40_trip(bot, job.dst.dock, k):
+            if spot and math.dist(bot.pose2d()[:2], job.src.pos[:2]) > 0.7:
+                del self.where[spot]
+                spot = None
+            yield
         yield from bot.face(self.straight(bot, 0.0))
         self.state[name] = "작업대"
         self.log(f"{job.dst.name}: {self.label(job.tote)} 작업 시작")

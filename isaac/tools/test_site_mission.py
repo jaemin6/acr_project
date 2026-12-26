@@ -130,6 +130,9 @@ class FakeFork:
         p = pos if pos[0] == self.bot.name else self.w.spot(pos)
         if p in self.w.at.values():
             raise RuntimeError(f"{self.bot.name}: 이미 토트가 있는 자리 {p}")
+        under = [b.name for b in self.w.bots if b.kind == "p40" and b.loaded and pos[0] != self.bot.name and pos[2] < 0.6 and math.dist((b.x, b.y), pos[:2]) < 0.25]
+        if under:
+            raise RuntimeError(f"{self.bot.name}: 토트를 든 {under[0]} 이 서 있는 자리에 넣습니다 {p}")
         self.reach(p)
         yield from wait(6)
         self.w.at[self.tote], self.tote = p, None
@@ -217,6 +220,7 @@ def world(seed, p40, battery=100.0, fill=0.25):
                              idle_max=1, urgent_low=30.0, urgent_full=50.0, stop_low=25.0)}
     m.robots = {f"P40_{i + 1:02d}": Bot(f"P40_{i + 1:02d}", "p40", *site.p40_home(N)[i], 0.0, rng) for i in range(p40)}
     m.robots |= {f"RS6_{k + 1:02d}": Bot(f"RS6_{k + 1:02d}", "rs6", site.RS6_STOP_X, y, math.pi, rng) for k, y in enumerate(m.aisles)}
+    w.bots = list(m.robots.values())
     m.stations = [FakeStation(w, f"PPS_{i + 1}", "pps", y) for i, y in enumerate(site.pps_y(N))]
     m.stations += [FakeStation(w, f"IN_{i + 1}", "inbound", y) for i, y in enumerate(site.inbound_y(N))]
     m.stations += [FakeStation(w, f"OUT_{i + 1}", "outbound", y) for i, y in enumerate(site.outbound_y(N))]
