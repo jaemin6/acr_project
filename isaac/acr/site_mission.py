@@ -27,6 +27,7 @@ class SiteMission(Mission):
         self.planner = Planner(points, lines, 4 / (4 / c["vmax"] + c["vmax"] / c["acc"]))
         self.loaded = {}
         self.freed, self.since, self.tried = {}, {}, {}     # 통로가 빈 시각, P40 이 기다리기 시작한 시각, 마지막으로 길을 물은 시각
+        self.shelf = {}                                  # RS6 -> 로봇 선반에 잠깐 실은 토트
         super().start()
         low = AISLE_W / 2 + LOW_ROW
         docks = {self.node(s.dock) for s in self.stations} | {p for c in P40_CHARGERS for p in c}
@@ -49,6 +50,9 @@ class SiteMission(Mission):
     def load(self, k):
         """통로가 얼마나 바쁜지: 주고받는 자리의 토트, 통로를 쓰거나 기다리는 로봇, RS6 에게 쌓인 일"""
         return super().load(k) + len(self.waiting[k]) + (self.zone[k] is not None) + len(self.duty.jobs[k])
+
+    def carrying(self, name):
+        return name in self.shelf or super().carrying(name)
 
     # --- 자리: 앞줄(D1)과 안쪽 줄(D2)
     def pair(self, slot, depth):
@@ -95,6 +99,7 @@ class SiteMission(Mission):
         yield from self.rs6_goto(bot, fork, k, yaw, job.src.pos, front or job.tote)
         if front:
             yield from self.stash(fork, front, FRONT)
+            self.shelf[bot.name] = front
         yield from fork.take(job.tote)
         self.leave(job.tote, job.src)
         yield from self.rs6_goto(bot, fork, k, yaw, job.dst.pos)
@@ -117,6 +122,7 @@ class SiteMission(Mission):
             yield from self.rs6_goto(bot, fork, k, yaw, back)
             yield from fork.take(front)
             yield from fork.put(back)
+            del self.shelf[bot.name]
 
     def stash(self, fork, tote, shelf):
         yield from fork.take(tote)

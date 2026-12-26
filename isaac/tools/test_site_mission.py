@@ -27,7 +27,8 @@ from acr.site_mission import SiteMission
 DT, N = 0.1, 4
 RATIO, AHEAD = 0.5, 3      # 랙으로 돌아가는 비율, 미리 꺼내 둘 주문 수
 STUCK = 300.0         # RS6 가 먼저라 P40 은 RS6 의 일이 끝날 때까지 기다릴 수 있다. 이보다 오래 멈추면 막힌 것으로 본다 (초)
-SPEED = {"p40": (3.0, 3.0, 2.5), "rs6": (0.5, 0.5, 0.6)}          # 속도, 가속, 회전
+SPEED = {"p40": (3.0, 3.0, 2.5), "rs6": (1.8, 1.2, 0.6)}          # 속도, 가속, 회전
+LOAD = 1.4            # 토트를 든 RS6 의 속도
 
 
 class Bot:
@@ -35,7 +36,7 @@ class Bot:
         self.name, self.kind, self.x, self.y, self.yaw, self.rng = name, kind, x, y, yaw, rng
         self.cfg, self.base, self.root = {"tool": "fork" if kind == "rs6" else "lifter", "vmax": SPEED[kind][0], "acc": SPEED[kind][1]}, name, name
         self.v, self.error, self.battery, self.estimated = 0.0, None, {}, False
-        self.slow = 1.0
+        self.slow, self.loaded = 1.0, False
 
     def run(self, task):
         self.task = task
@@ -52,6 +53,7 @@ class Bot:
 
     def line(self, x, y, yaw, vmax=None, safe=True, tol=0.004, within=False):
         vm, acc, _ = SPEED[self.kind]
+        vm = min(vm, LOAD) if self.kind == "rs6" and self.loaded else vm
         while (d := math.dist((self.x, self.y), (x, y))) > 1e-6:
             if self.rng.random() < 0.003:                         # 가끔 느려진다
                 self.slow = self.rng.uniform(0.3, 1.0)
@@ -268,6 +270,7 @@ def trial(a):
                 item[1]()
             m.plan()
             for n, b in m.robots.items():
+                b.loaded = m.carrying(n)
                 next(b.task)
                 now = (b.x, b.y, b.yaw)
                 if now != last[n] or m.state[n] in ("일 없음", "충전", "일하는 중", "작업대"):

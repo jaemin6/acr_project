@@ -119,6 +119,10 @@ class Mission:
     def log(self, text):
         print(f"[임무 {self.t:6.1f}s] {text}", flush=True)
 
+    def carrying(self, name):
+        """토트를 들고 있는지. 들고 있으면 최고 속도를 vload 로 낮춘다"""
+        return getattr(self.tools[name], "tote", None) is not None
+
     @staticmethod
     def label(x):
         return getattr(x, "id", None) or getattr(x, "name", None) or str(x).split("/")[-1]
@@ -131,6 +135,7 @@ class Mission:
             if n in self.battery:
                 self.battery[n].step(dt, s)
         for n, tool in self.tools.items():
+            self.robots[n].loaded = self.carrying(n)
             if self.robots[n].error:
                 tool.hold()
             tool.step(dt)

@@ -18,6 +18,11 @@ types:
     wmax: 2.5
     acc: 3.0
     slow: 3.0                # 3 m/s 에서 멈추는 데 1.5 m 가 든다 (감속 3 m/s²)
+  rs6:
+    vmax: 1.8
+    vload: 1.4               # 포크나 로봇 선반에 토트가 있을 때
+    acc: 1.2
+    slow: 2.2
 
 # P40 은 랙 밑(acr/site.py 의 P40_HOME), RS6 는 통로마다 한 대씩 서쪽을 보고 시작한다
 robots:

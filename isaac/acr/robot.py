@@ -52,6 +52,7 @@ class Robot:
         self.loc, self.wheels = None, None     # 엔코더와 QR 로 계산한 위치, 지난번 바퀴 각도
         self.keys.clear()
         self.task, self.error = None, None
+        self.loaded = False                     # 토트를 들었는지. 임무가 매 프레임 알려 준다
         self.cmd, self.safe, self.limit = (0.0, 0.0), True, None
         self.restart()
 
@@ -189,7 +190,8 @@ class Robot:
     def line(self, x, y, yaw, vmax=None, safe=True, tol=0.004, within=False):
         """yaw 방향을 유지하며 (x, y) 까지 직선으로 간다. 목표가 뒤에 있으면 후진한다.
         within 이면 라이다로 (x, y) 까지만 본다. 그 뒤에 선 로봇은 길을 점유할 때 이미 피했다"""
-        vmax = min(vmax or self.cfg["vmax"], self.cfg["vmax"])
+        top = self.cfg.get("vload", self.cfg["vmax"]) if self.loaded else self.cfg["vmax"]
+        vmax = min(vmax or top, top)
         ux, uy = math.cos(yaw), math.sin(yaw)
         while True:
             px, py, a = self.pose2d()
