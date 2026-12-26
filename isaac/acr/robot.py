@@ -264,10 +264,10 @@ class Robot:
         x, y, yaw = self.true_pose()
         self.pose_err = [max(self.pose_err[0], math.hypot(self.loc.x - x, self.loc.y - y)),
                          max(self.pose_err[1], abs(wrap(self.loc.yaw - yaw)))]
-        if t >= self.next_scan:
+        v, w = {"auto": self.auto_cmd, "task": self.task_cmd, "manual": self.manual_cmd}[self.mode]()
+        if t >= self.next_scan and (v or self.v):        # 앞뒤로 움직일 때만 잰다. 서 있다가 출발할 때는 먼저 재고 나서 움직인다
             self.scan()
             self.next_scan = t + self.scan_dt
-        v, w = {"auto": self.auto_cmd, "task": self.task_cmd, "manual": self.manual_cmd}[self.mode]()
         if self.mode != "task" or self.safe:
             v = self.safe_speed(v, dt)
 
