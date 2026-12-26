@@ -564,8 +564,10 @@ class Mission:
         yield from bot.line(bx, self.aisles[k], yaw, tol=0.003)
         yield from fork.ready(pos)
         # 높이 올릴수록 차체의 작은 기울기로 포크가 치우친다 (2.2 m 에서 7~11 mm)
-        miss = (fork.see(tote) if tote else fork.local(pos))[0] - fork.tip()
-        if abs(miss) > 0.003:
+        for _ in range(4):                               # 맞추러 가는 동안 QR 을 읽으면 추정 위치가 바뀌므로, 맞을 때까지 다시 잰다
+            miss = (fork.see(tote) if tote else fork.local(pos))[0] - fork.tip()
+            if abs(miss) <= 0.003:
+                break
             yield from bot.line(bot.pose2d()[0] + miss * math.cos(yaw), self.aisles[k], yaw, tol=0.002)
         if bx >= self.CLEAR_X:
             self.exit(bot, k)
