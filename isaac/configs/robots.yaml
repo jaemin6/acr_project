@@ -61,7 +61,7 @@ types:
   rs6:
     usd: assets/robots/rs6.usd
     prim: /World/RS6
-    tool: fork           # 양옆을 흡착해 넣고 뺌
+    tool: fork           # 앞면을 흡착해 넣고 뺌
     track: 0.62
     wheel_r: 0.0825
     half_w: 0.50

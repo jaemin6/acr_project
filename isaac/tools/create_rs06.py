@@ -5,7 +5,7 @@
 #
 # 배치 (x = 전진): 뒤 [적재 선반] - 가운데 [회전 포크] - 앞 [마스트]
 # 포크 회전 0도 = 왼쪽(+y), 90도 = 뒤쪽 적재 선반, 180도 = 오른쪽(-y)
-# 포크는 양옆 팔로 토트를 감싼 뒤 팔을 좁혀 옆면을 흡착해 당긴다.
+# 포크는 토트 위로 팔을 뻗고, 끝에 매달린 흡착판으로 앞면을 흡착해 당긴다.
 import math
 from pxr import Usd, UsdGeom, UsdPhysics, UsdShade, Gf, Sdf, Vt
 
@@ -19,7 +19,6 @@ TRACK = 0.62                      # wheel_dist
 GANTRY = (0.4, 6.1)               # gantry_lift 범위 (m), 최대속도 0.5 m/s
 FORK_ROTATE = (-0.18, 3.32)       # rad
 FORK_LENGTH = (0.0, 1.57)         # m
-FORK_WIDTH = (0.33, 0.49)         # 두 팔 사이 간격 (m)
 SUPPORT_MAX = 0.23                # left/right_support 이동량 (m)
 LIDARS = [((0.703, -0.428), -0.576), ((-0.703, 0.428), 2.565)]  # URDF
 # ===== 임시 가정값 (실측 후 수정) =====
@@ -33,9 +32,9 @@ MAST_X, MAST_W, MAST_H = 0.66, 0.50, 6.3   # 앞쪽 기둥 두 개의 x, 바깥 
 FORK_X = 0.18                     # 포크 회전 중심. 토트를 실은 채 반지름 약 0.41 m 안에서 회전
 TRAY_Z = GANTRY[0] - 0.06         # 리프트가 가장 낮을 때 포크 받침 윗면 높이
 TOTE = (0.60, 0.40, 0.34)         # 토트 깊이, 폭, 높이
-ARM_L, ARM_T, ARM_H = 0.60, 0.03, 0.10     # 흡착 팔 길이, 두께, 높이
-ARM_Z = 0.03                      # 받침 윗면에서 팔 아래까지
-GRIP_CLOSE = (FORK_WIDTH[1] - TOTE[1]) / 2 - 0.002   # 팔 하나가 좁혀지는 거리 (토트와 2 mm 남김)
+BEAM_L, BEAM_Z, BEAM_H = 0.80, 0.345, 0.025   # 토트 위로 뻗는 신축 팔: 한 단의 길이, 받침에서 높이, 두께
+HEAD_W, HEAD_T, HEAD_H, HEAD_Z = 0.28, 0.025, 0.18, 0.17      # 흡착판 폭, 두께, 높이, 중심 높이
+CUP_T, CUP_GAP = 0.012, 0.004     # 흡착 패드 두께, 토트 앞면과 남기는 틈
 STORE_X, STORE_Z0, STORE_PITCH, STORE_N = -0.56, 0.37, 0.42, 5   # 적재 선반 중심 x, 첫 단 높이, 단 간격, 단 수
 MASS_BASE, COM_Z = 250.0, 0.30    # 무게중심을 낮게 줘서 전도를 막음
 # ===== 시험 동작 =====
@@ -188,7 +187,6 @@ from pxr import PhysxSchema
 PhysxSchema.PhysxArticulationAPI.Apply(robot.GetPrim()).CreateEnabledSelfCollisionsAttr(False)
 # 포크 제어(acr/fork.py)가 읽는 치수
 robot.GetPrim().CreateAttribute("acr:trayZ0", Sdf.ValueTypeNames.Float).Set(TRAY_Z)
-robot.GetPrim().CreateAttribute("acr:gripClose", Sdf.ValueTypeNames.Float).Set(GRIP_CLOSE)
 robot.GetPrim().CreateAttribute("acr:storage", Sdf.ValueTypeNames.Float3Array).Set(
     Vt.Vec3fArray([Gf.Vec3f(STORE_X, 0, STORE_Z0 + k * STORE_PITCH) for k in range(STORE_N)]))
 
@@ -281,37 +279,33 @@ drive(j, "linear", 1e6, 1e5, 3e4, pos=GANTRY_H - gz0)
 rot = link("fork_rotate", (FORK_X, 0, TRAY_Z), 15.0, (0.6, 0.56, 0.1))
 cylinder(rot + "/disc", 0.17, 0.03, "Z", (0, 0, -0.035), GREY)
 box(rot + "/tray", (0.36, 0.56, 0.02), (0, 0, -0.01), DARK, collide=True)
+# 신축 팔은 토트 위로 뻗는다. 회전대 뒤쪽 기둥이 첫 단을 받친다
 for k, sx in enumerate((1, -1)):
-    box(f"{rot}/rail_{k}", (0.012, 0.56, 0.08), (sx * 0.296, 0, 0.06), WHITE)
-    box(f"{rot}/rail_foot_{k}", (0.13, 0.30, 0.012), (sx * 0.237, 0, -0.012), GREY)
+    box(f"{rot}/upright_{k}", (0.025, 0.04, BEAM_Z + BEAM_H + 0.02), (sx * 0.23, -0.27, (BEAM_Z + BEAM_H - 0.02) / 2), GREY)
+    box(f"{rot}/beam_{k}", (0.02, BEAM_L, BEAM_H), (sx * 0.10, 0, BEAM_Z + BEAM_H / 2), WHITE)
+box(rot + "/cross", (0.485, 0.04, BEAM_H), (0, -0.27, BEAM_Z + BEAM_H / 2), GREY)
 j = joint(UsdPhysics.RevoluteJoint, "fork_rotate", car, rot, (FORK_X - MAST_X, 0, TRAY_Z - gz0), "Z")
 limits(j, math.degrees(FORK_ROTATE[0]), math.degrees(FORK_ROTATE[1]))
 drive(j, "angular", 2e4, 2e3, 5e3)
 
-# 중간 단: 팔이 뻗은 거리의 절반만 따라 나간다
-mid = link("fork_mid", (FORK_X, 0, TRAY_Z), 3.0, (0.58, 0.56, 0.06))
+# 중간 단: 끝 단이 뻗은 거리의 절반만 따라 나간다
+mid = link("fork_mid", (FORK_X, 0, TRAY_Z), 3.0, (0.2, BEAM_L, 0.1))
 for k, sx in enumerate((1, -1)):
-    box(f"{mid}/rail_{k}", (0.010, 0.56, 0.06), (sx * 0.2835, 0, 0.06), GREY)
+    box(f"{mid}/beam_{k}", (0.02, BEAM_L, BEAM_H), (sx * 0.07, 0, BEAM_Z + BEAM_H / 2), GREY)
 j = joint(UsdPhysics.PrismaticJoint, "fork_mid", rot, mid, (0, 0, 0), "Y")
 limits(j, 0.0, FORK_LENGTH[1] / 2)
 drive(j, "linear", 1e5, 1e4, 3e3)
 
-# 팔 받침: 두 팔을 토트 뒤에서 잇는다. 흡착한 토트는 이 링크에 고정된다
-fk = link("fork_length", (FORK_X, 0, TRAY_Z), 6.0, (0.4, 0.6, 0.1))
-box(fk + "/bridge", (0.42, 0.02, 0.06), (0, -ARM_L / 2 - 0.015, ARM_Z + 0.05), GREY)
+# 끝 단: 뒤쪽 끝에 흡착판이 매달려 토트 앞면을 잡는다. 원점은 잡은 토트의 바닥 중심이고, 토트는 이 링크에 고정된다
+fk = link("fork_length", (FORK_X, 0, TRAY_Z), 8.0, (0.3, BEAM_L, 0.3))
+box(fk + "/beam", (0.10, BEAM_L, BEAM_H), (0, 0, BEAM_Z + BEAM_H / 2), GREY)
+face = -TOTE[0] / 2 - CUP_GAP
+box(fk + "/head", (HEAD_W, HEAD_T, HEAD_H), (0, face - CUP_T - HEAD_T / 2, HEAD_Z), ORANGE, collide=True)
+box(fk + "/hanger", (0.08, HEAD_T, BEAM_Z + BEAM_H - HEAD_Z - HEAD_H / 2),
+    (0, face - CUP_T - HEAD_T / 2, (BEAM_Z + BEAM_H + HEAD_Z + HEAD_H / 2) / 2), GREY)
+for k, (sx, sz) in enumerate(((1, 1), (1, -1), (-1, 1), (-1, -1))):
+    cylinder(f"{fk}/cup_{k}", 0.028, CUP_T, "Y", (sx * 0.09, face - CUP_T / 2, HEAD_Z + sz * 0.05), BLACK)
 j = joint(UsdPhysics.PrismaticJoint, "fork_length", rot, fk, (0, 0, 0), "Y")
 limits(j, *FORK_LENGTH)
 drive(j, "linear", 1e5, 1e4, 3e3)
 
-# 흡착 팔: 값이 커질수록 토트 쪽으로 좁혀진다
-for side, sx in (("left", -1), ("right", 1)):
-    arm = link("fork_arm_" + side, (FORK_X, 0, TRAY_Z), 2.0, (0.05, ARM_L, ARM_H))
-    x = sx * (FORK_WIDTH[1] + ARM_T) / 2
-    box(arm + "/bar", (ARM_T, ARM_L, ARM_H), (x, 0, ARM_Z + ARM_H / 2), ORANGE, collide=True)
-    for k in range(3):   # 흡착 패드
-        cylinder(f"{arm}/cup_{k}", 0.03, 0.004, "X",
-                 (x - sx * (ARM_T / 2 + 0.001), (k - 1) * 0.2, ARM_Z + ARM_H / 2), BLACK)
-    j = joint(UsdPhysics.PrismaticJoint, "fork_width_" + side, fk, arm, (0, 0, 0), "X")
-    close = (FORK_WIDTH[1] - FORK_WIDTH[0]) / 2
-    limits(j, *((0.0, close) if sx < 0 else (-close, 0.0)))
-    drive(j, "linear", 1e5, 1e4, 1e3)
