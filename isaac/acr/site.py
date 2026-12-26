@@ -117,6 +117,13 @@ def pps_y(aisles):
     return [y for y in (3.82, 6.08, 11.46) if y <= (aisles - 1) * PITCH + 1e-6]
 
 
+# 사람 대신 프랑카 암이 일하는 작업대. 첫 PPS 를 바꾼다. 위치는 PPS 의 P40 자리(토트 중심) 기준
+ARM_PPS = 1
+ARM_BASE = (-0.55, 0.0, 0.50)                    # 받침대 위의 암 바닥. 토트와 포장 상자 어디든 닿는다
+PACK = (-0.60, -0.55)                            # 포장 상자 중심
+PACK_SIZE, PACK_Z, PACK_H = (0.42, 0.30), 0.60, 0.20      # 안쪽 크기, 바닥 높이, 벽 높이
+
+
 def inbound_y(aisles):
     """입고 레일의 y. 도면의 이 구역에는 입고가 없어 PPS 가 없는 QR 줄에 임시로 두었다"""
     return [y for y in (0.0, 1.56, 9.2) if y <= (aisles - 1) * PITCH + 1e-6]

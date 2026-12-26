@@ -1,8 +1,12 @@
 """맵과 로봇을 불러와 씬을 만든다. 메모리에서만 만들므로 USD 원본은 바뀌지 않는다."""
+from pathlib import Path
+
 import omni.usd
 from pxr import Gf, Usd, UsdGeom, UsdLux, UsdPhysics
 
 from .totes import add_totes
+
+PANDA = str(Path(__file__).resolve().parent.parent / "assets" / "robots" / "panda.usd")
 
 
 def build_scene(app, cfg):
@@ -51,3 +55,20 @@ def set_camera():
         set_camera_view(eye=[-11.0, -7.0, 8.0], target=[2.0, 3.5, 0.0])
     except Exception as ex:
         print("카메라 위치 설정을 건너뜁니다:", ex)
+
+
+def add_arms(stage):
+    """맵에 acr:arm 이 있는 작업대마다 프랑카 암을 놓는다. {작업대 이름: 암 경로}"""
+    out = {}
+    for p in stage.GetPrimAtPath("/World/Zone/Stations").GetChildren():
+        if p.GetAttribute("acr:arm"):
+            path = f"/World/Arms/{p.GetName()}"
+            xf = UsdGeom.Xform.Define(stage, path)
+            xf.GetPrim().GetReferences().AddReference(PANDA)
+            xf.ClearXformOpOrder()
+            xf.AddTranslateOp().Set(Gf.Vec3d(*p.GetAttribute("acr:arm").Get()))
+            # 바닥 고정 관절은 월드 좌표를 쓰므로 받침대 위치로 옮긴다
+            fix = UsdPhysics.Joint(stage.GetPrimAtPath(path + "/root_joint"))
+            fix.CreateLocalPos0Attr().Set(Gf.Vec3f(*p.GetAttribute("acr:arm").Get()))
+            out[p.GetName()] = path
+    return out

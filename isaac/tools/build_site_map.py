@@ -9,7 +9,7 @@ from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade, Vt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from acr.qr import QR
-from acr.site import (BOXES_D, BOXES_X, EAST_DX, EAST_X, FRAME_W, FRAME_X, LOW_ROW, LOW_Z, PILLARS, PILLAR_SIZE,
+from acr.site import (ARM_BASE, ARM_PPS, PACK, PACK_H, PACK_SIZE, PACK_Z, BOXES_D, BOXES_X, EAST_DX, EAST_X, FRAME_W, FRAME_X, LOW_ROW, LOW_Z, PILLARS, PILLAR_SIZE,
                       P40_CHARGERS, POST, POSTS_X, RACK_D, RACK_H, RS6_CHARGER_X, STORE_Z, WEST_X, aisle_y, bay_slots, floor, inbound_y, load, outbound_y,
                       pps_y, rack_rows)
 
@@ -149,7 +149,10 @@ def stations(stage, box, aisles):
         api.CreateSurfaceVelocityAttr(Gf.Vec3f(0))
 
     for k, y in enumerate(pps_y(aisles), 1):
-        root, _ = start(f"PPS_{k}", "pps", y)
+        root, prim = start(f"PPS_{k}", "pps", y)
+        if k == ARM_PPS:
+            arm_cell(box, root, prim, y, dark, orange, wood)
+            continue
         x = sum(FRAME_X) / 2
         for m, side in enumerate((-1, 1)):
             box(f"{root}/post_{m}", (FRAME_X[1] - FRAME_X[0], 0.10, 2.0), (x, y + side * (FRAME_W / 2 - 0.05), 1.0), steel)
@@ -186,6 +189,21 @@ def stations(stage, box, aisles):
                 box(f"{root}/belt_leg_{m}_{n}", (0.05, 0.05, LOW_Z - 0.08), (x1 - 0.1 - n * (BELT_L - 0.2) / 2, y + side * 0.265, (LOW_Z - 0.08) / 2), dark)
             box(f"{root}/gate_{m}", (0.12, 0.10, 1.3), (x1 - BELT_L + 0.7, y + side * 0.36, 0.65), dark)
         box(root + "/gate_top", (0.12, 0.82, 0.12), (x1 - BELT_L + 0.7, y, 1.3), accent)
+
+
+def arm_cell(box, root, prim, y, dark, orange, wood):
+    """암 받침대와 포장 상자. 암은 실행할 때 받침대 위에 놓는다"""
+    x, dy, z = ARM_BASE
+    box(root + "/pedestal", (0.20, 0.20, z), (x, y + dy, z / 2), dark)
+    px, py, (w, d) = PACK[0], y + PACK[1], PACK_SIZE
+    box(root + "/pack_stand", (w - 0.04, d - 0.04, PACK_Z - 0.01), (px, py, (PACK_Z - 0.01) / 2), dark)
+    box(root + "/pack_trim", (w, 0.01, 0.03), (px, py - d / 2 - 0.02, PACK_Z - 0.03), orange, collide=False)
+    box(root + "/pack_bottom", (w + 0.02, d + 0.02, 0.01), (px, py, PACK_Z - 0.005), wood)
+    for m, side in enumerate((-1, 1)):
+        box(f"{root}/pack_x_{m}", (0.01, d + 0.02, PACK_H), (px + side * (w + 0.01) / 2, py, PACK_Z + PACK_H / 2), wood)
+        box(f"{root}/pack_y_{m}", (w, 0.01, PACK_H), (px, py + side * (d + 0.01) / 2, PACK_Z + PACK_H / 2), wood)
+    prim.CreateAttribute("acr:arm", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(x, y + dy, z))
+    prim.CreateAttribute("acr:pack", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(px, py, PACK_Z))
 
 
 def chargers(stage, box, aisles):
