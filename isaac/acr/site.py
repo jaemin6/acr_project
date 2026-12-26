@@ -125,7 +125,7 @@ def inbound_y(aisles):
 # ===== 충전소 (임시 위치): 도면의 이 구역에는 없어 빈 바닥에 두었다 =====
 P40_CHARGERS = [((x, -1.56), (x, -2.26)) for x in (0.8, 2.564, 4.164)]        # (앞 QR, 충전하는 자리)
 RS6_ROAD_X = 17.36                               # RS6 가 옆 통로로 넘어가는 길: 세로길의 가운데 QR
-RS6_CHARGER_X = (19.0, 19.7)                     # 통로마다 하나씩, 세로길 동쪽
+RS6_CHARGER_X = (19.0, 19.9)                     # 통로마다 하나씩, 세로길 동쪽
 
 
 # ===== 바닥 길: QR 을 꼭짓점으로 하는 그래프 =====
@@ -162,6 +162,9 @@ def roads(aisles):
     def blocked(a, b):
         if any(d in (a, b) for d in docks) and a[0] == b[0]:
             return True
+        # 주고받는 자리와 충전 자리에서는 옆 기둥 때문에 돌 수 없어, 남북으로만 드나든다
+        if a[1] == b[1] and POSTS_X[0] < a[0] < POSTS_X[-1] and any(abs(abs(a[1] - y) - AISLE_W / 2 - LOW_ROW) < 0.01 for y in aisle_y(aisles)):
+            return True
         # 기둥 바로 옆 QR 에서는 돌 자리가 없어 남북으로 지나가기만 한다
         return a[1] == b[1] and any(abs(y - a[1]) < PILLAR_SIZE[1] / 2 and min(abs(a[0] - x), abs(b[0] - x)) < 0.85 for x, y in PILLARS)
     return points, [s for s in lines if not blocked(*s)]
@@ -170,3 +173,17 @@ def roads(aisles):
 def under_rack(p, aisles):
     """랙 밑인지. 토트를 든 P40 은 지나갈 수 없다"""
     return POSTS_X[0] < p[0] < POSTS_X[-1] and min(abs(p[1] - y) for y in aisle_y(aisles)) > AISLE_W / 2
+
+
+def in_aisle(p, aisles):
+    """랙 사이 통로(RS6 와 함께 쓰는 곳)나 동쪽 세로길인지"""
+    return p[0] > POSTS_X[-1] or p[0] > POSTS_X[0] and not under_rack(p, aisles)
+
+
+# P40 대기 자리: 랙 밑. 주고받는 자리(x 8.1 까지)로 가는 길을 막지 않게 안쪽에 둔다
+P40_HOME = [(x, y) for x in (9.772, 11.642) for y in (1.56, 5.38, 9.2)]
+RS6_STOP_X = 14.5                                # RS6 가 통로에 들어가 멈추는 자리
+# RS6 는 통로에서 서쪽을 본다. 이보다 서쪽 토트를 집으면 차체가 통로 밖 P40 길까지 나온다
+RS6_MIN_X = 6.88
+RS6_EDGE_X = 14.6                                # RS6 가 이보다 동쪽에서 일하면 동쪽 길에 있는 RS6 와 닿을 수 있다
+RS6_CLEAR_X = 10.0                               # RS6 가 이보다 동쪽이면 P40 이 통로를 써도 된다 (차체 0.9, 라이다 정지 0.6)

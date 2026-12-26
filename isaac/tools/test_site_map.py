@@ -120,6 +120,9 @@ for a, b in roads(n)[1]:
     grow[along] = 0.32
     if hits((min(a[0], b[0]) - grow[0], min(a[1], b[1]) - grow[1], 0.03), (max(a[0], b[0]) + grow[0], max(a[1], b[1]) + grow[1], P40_H)):
         swept.append((a, b))
+    grow[1 - along] = 0.268                          # 바퀴의 충돌체(구)는 차체보다 4 cm 넓다. 여유 5 mm
+    if hits((min(a[0], b[0]) - grow[0], min(a[1], b[1]) - grow[1], 0.03), (max(a[0], b[0]) + grow[0], max(a[1], b[1]) + grow[1], 0.13)):
+        swept.append((a, b, "바퀴"))
 check("P40 의 모든 길이 비어 있음", not swept, f"길 {len(roads(n)[1])}개 중 걸리는 곳 {len(swept)}개 {swept[:3]}")
 check("동쪽 길이 비어 있음", not lanes, f"걸리는 물체 {lanes}개")
 sys.stdout.flush()

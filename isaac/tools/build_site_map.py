@@ -19,6 +19,7 @@ WALL_H, WALL_T = 5.5, 0.2
 BELT_L = 2.4                                      # 입고 컨베이어 길이 (임시)
 SHELF_T = 0.03                                    # 선반 두께 (임시)
 RAIL_IN, RAIL_OUT, RAIL_T = 0.17, 0.24, 0.01      # 주고받는 단의 레일: 토트 중심에서 안쪽, 바깥쪽 거리, 두께
+LEG_Z0 = 0.14                    # 랙 다리 충돌체가 시작하는 높이
 
 
 def build(stage, aisles):
@@ -110,7 +111,10 @@ def racks(stage, box, aisles):
     post = f"{root}/Prototypes/post"
     UsdGeom.Xform.Define(stage, post)
     for k, y in enumerate((POST / 2, RACK_D - POST / 2)):
-        box(f"{post}/leg_{k}", (POST, POST, RACK_H), (0, y, RACK_H / 2), blue)
+        # P40 바퀴의 충돌체는 구라서 실제 바퀴보다 옆으로 튀어나온다. 다리 옆을 지날 때 걸리지 않게 충돌체는 그 위부터 둔다.
+        # 차체(높이 0.23)와 라이다(0.17)에는 그대로 걸린다
+        box(f"{post}/foot_{k}", (POST, POST, LEG_Z0), (0, y, LEG_Z0 / 2), blue, collide=False)
+        box(f"{post}/leg_{k}", (POST, POST, RACK_H - LEG_Z0), (0, y, (RACK_H + LEG_Z0) / 2), blue)
     names = [f"bay_{round(w * 1000)}" for w in kinds] + ["post"]
     where = []                                       # (원본 번호, x, y, 방향)
     for y, d in rack_rows(aisles):
