@@ -14,6 +14,7 @@ DROP = 0.005           # 바닥에서 이만큼 위에서 놓는다
 SIDE_TOL, GAP_TOL, TILT_TOL = 0.010, 0.006, 4.0      # 붙을 수 있는 어긋남 (m, m, 도)
 SLIP_TOL = 0.012       # 든 뒤에 이보다 밀려 있으면 놓친 것
 TRIES = 2
+SWING = 0.6            # 이보다 크게 돌아설 때는 팔을 접고 돈다 (rad)
 
 
 class Arm:
@@ -69,6 +70,17 @@ class Arm:
             self.q = q0 + (q - q0) * u ** 3 * (10 - 15 * u + 6 * u * u)
             yield
         self.q = q.copy()
+
+    def swing(self, p):
+        """팔을 접은 채 p 쪽으로 돌아선다. 뻗은 채 돌면 PPS 의 틀에 걸린다"""
+        d = np.asarray(p, float) - self.base
+        to = math.atan2(d[1], d[0])
+        if abs(to - self.q[0]) > SWING:
+            q = READY.copy()
+            q[0] = self.q[0]
+            yield from self.move(q)
+            q[0] = to
+            yield from self.move(q)
 
     def line(self, a, b, yaw):
         """컵 끝을 a 에서 b 까지 곧게 옮긴다"""
@@ -139,6 +151,7 @@ class Arm:
         """item 의 윗면에 붙여 테두리 높이 rim 위로 든다. 붙지 않으면 다시 해 보고, 그래도 안 되면 False"""
         for _ in range(TRIES):
             low, top, yaw = self.spot(item, size, rim)
+            yield from self.swing(top)
             q, yaw = self.aim(top, (yaw, yaw + math.pi))
             yield from self.move(q)
             yield from self.line(top, low, yaw)
@@ -158,6 +171,7 @@ class Arm:
         """들고 있는 물건의 바닥이 p 에 오게 내려놓는다"""
         low = np.array((p[0], p[1], p[2] + size[2] + DROP))
         top = np.array((p[0], p[1], rim + size[2] + CLEAR))
+        yield from self.swing(top)
         q, yaw = self.aim(top, (0.0, math.pi))
         yield from self.move(q)
         yield from self.line(top, low, yaw)
@@ -167,4 +181,5 @@ class Arm:
         yield from self.line(low, top, yaw)
 
     def rest(self):
+        yield from self.swing(self.base + (1.0, 0.0, 0.0))
         yield from self.move(READY.copy())

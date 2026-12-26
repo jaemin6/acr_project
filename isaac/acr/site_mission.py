@@ -308,7 +308,11 @@ class SiteMission(Mission):
         self.log(f"{job.dst.name}: {self.label(job.tote)} 작업 시작")
         cell, want = self.cells.get(job.dst.name), self.rng.randint(*self.flow["pick_items"])
         if cell:
-            yield from cell.take_from(job.tote, want)    # 암이 물건을 꺼내 들 때까지
+            got = yield from cell.take_from(job.tote, want)                  # 암이 물건을 꺼내 들 때까지
+            if got < want and self.contents.items(job.tote):
+                self.log(f"{name}: {self.label(job.tote)} 의 먼 쪽 물건을 꺼내도록 돌아섬")
+                yield from bot.face(bot.pose2d()[2] + math.pi)
+                yield from cell.take_from(job.tote, want - got)
         t0 = self.t
         while not cell and self.t - t0 < self.flow["work_sec"]:
             yield

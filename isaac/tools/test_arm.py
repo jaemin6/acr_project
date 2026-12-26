@@ -83,7 +83,8 @@ def main():
             lift.step(1 / 60)
 
     def where(tote):
-        m = env.pose(tote)
+        """토트의 위치. P40 위에서는 받침을 기준으로 재서, P40 이 돌아선 것은 밀린 것으로 보지 않는다"""
+        m = env.pose(tote) * env.pose(lift.plate).GetInverse() if bot else env.pose(tote)
         up = math.degrees(math.acos(min(1.0, m.TransformDir(Gf.Vec3d(0, 0, 1))[2])))
         return tuple(round(v, 3) for v in (*m.ExtractTranslation(), up, *(bot.true_pose()[:2] if bot else ())))
 
@@ -133,8 +134,20 @@ def main():
         loose = contents.release(tote)
         still(40)
         rim, t0, got, took = env.pose(tote).ExtractTranslation()[2] + cfg["totes"]["size"][2], env.time(), [], []
-        while len(got) < len(loose):                     # 토트가 빌 때까지 모두 집는다
+        total, turned = len(loose), False
+        while len(got) < total:                          # 토트가 빌 때까지 모두 집는다
             path = arm.choose({p: i for p, i in loose.items() if p not in got}, rim)
+            if not path and bot and not turned:          # 먼 쪽 줄은 P40 이 돌아서서 보여 준다
+                turned = True
+                run(arm.rest())
+                contents.pack(tote, taken=got)
+                bot.run(bot.face(bot.pose2d()[2] + math.pi))
+                while bot.task:
+                    tick()
+                still(20)
+                loose = contents.release(tote)
+                still(30)
+                continue
             size = loose[path].size if path else None
             t1 = env.time()
             ok = path and run(arm.pick(path, size, rim))
@@ -160,8 +173,8 @@ def main():
         run(arm.rest())
         trail.append(where(tote))
         moved, sunk = math.dist(trail[0][:2], trail[-1][:2]), trail[0][2] - trail[-1][2]
-        check(f"{k + 1}번째 토트 (배치 {kind_of(tote)}, 방향 {side:.0f})", len(got) == len(loose) and moved < 0.015 and abs(sunk) < 0.004,
-              f"{len(loose)}개 중 {len(got)}개, 하나에 {sum(took) / max(1, len(took)):.1f}초, 토트가 밀린 거리 {moved * 1000:.1f} mm, 내려앉음 {sunk * 1000:.1f} mm")
+        check(f"{k + 1}번째 토트 (배치 {kind_of(tote)}, 방향 {side:.0f})", len(got) == total and moved < 0.015 and abs(sunk) < 0.004,
+              f"{total}개 중 {len(got)}개{' (돌아섬)' if turned else ''}, 하나에 {sum(took) / max(1, len(took)):.1f}초, 토트가 밀린 거리 {moved * 1000:.1f} mm, 내려앉음 {sunk * 1000:.1f} mm")
         contents.pack(tote, taken=got)
         stage.RemovePrim(tote)
         still(5)

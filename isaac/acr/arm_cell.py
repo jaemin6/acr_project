@@ -18,7 +18,7 @@ class Cell:
 
     def reset(self):
         self.arm.home()
-        self.task, self.ready = None, True               # ready: 토트에서 손을 뗐는지
+        self.task, self.ready, self.got = None, True, 0   # ready: 토트에서 손을 뗐는지, got: 방금 토트에서 꺼낸 개수
         self.packed, self.taken = [], []                 # 포장 상자에 담은 물건, 지금 토트에서 꺼낸 물건
         self.picked = self.missed = 0
 
@@ -35,13 +35,15 @@ class Cell:
         self.arm.step(dt)
 
     def take_from(self, tote, n):
-        """P40 이 부른다. 암이 토트에서 물건 n 개를 꺼내고, 마지막 것을 들어 비켜날 때까지 기다린다"""
+        """P40 이 부른다. 암이 토트에서 물건 n 개를 꺼내고, 마지막 것을 들어 비켜날 때까지 기다린다. 꺼낸 개수를 돌려준다.
+        먼 쪽 줄은 암이 닿지 않아 n 개보다 적을 수 있다. 그때는 P40 이 반대로 돌아서서 다시 부른다"""
         while self.task:                                 # 앞 토트의 물건을 아직 담는 중
             yield
         self.ready, self.tote = False, tote
         self.task = self.work(tote, n)
         while not self.ready:
             yield
+        return self.got
 
     def work(self, tote, n):
         yield from self.arm.wait(SETTLE)
@@ -51,10 +53,11 @@ class Cell:
         rim = self.env.pose(tote).ExtractTranslation()[2] + self.tote_h
         for k in range(1, n + 1):
             item = self.arm.choose({p: i for p, i in loose.items() if p not in self.taken}, rim)
-            ok = item and (yield from self.arm.pick(item, loose[item].size, rim))
-            if not ok:
+            if not item:
+                break
+            if not (yield from self.arm.pick(item, loose[item].size, rim)):
                 self.missed += 1
-                self.log(f"{self.name}: {tote.split('/')[-1]} 에서 " + (f"물건을 집지 못함: {self.arm.why}" if item else "닿는 물건이 없음"))
+                self.log(f"{self.name}: {tote.split('/')[-1]} 에서 물건을 집지 못함: {self.arm.why}")
                 break
             self.taken.append(item)
             if k == n:
@@ -80,7 +83,7 @@ class Cell:
     def leave(self):
         """토트에 남은 물건을 다시 붙이고 P40 을 보낸다"""
         self.contents.pack(self.tote, taken=self.taken)
-        self.taken, self.ready = [], True
+        self.got, self.taken, self.ready = len(self.taken), [], True
 
     def recover(self):
         """문제가 생기면 물건을 놓고 곧게 위로 뺀 뒤 기준 자세로 돌아간다"""
