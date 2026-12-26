@@ -119,7 +119,7 @@ def pps_y(aisles):
 
 # 사람 대신 프랑카 암이 일하는 작업대. 첫 PPS 를 바꾼다. 위치는 PPS 의 P40 자리(토트 중심) 기준
 ARM_PPS = 1
-ARM_BASE = (-0.55, 0.0, 0.50)                    # 받침대 위의 암 바닥. 토트와 포장 상자 어디든 닿는다
+ARM_BASE = (-0.55, 0.0, 0.75)                    # 받침대 위의 암 바닥. 토트와 포장 상자 어디든 닿는다
 PACK = (-0.60, -0.55)                            # 포장 상자 중심
 PACK_SIZE, PACK_Z, PACK_H = (0.42, 0.30), 0.60, 0.20      # 안쪽 크기, 바닥 높이, 벽 높이
 
@@ -132,6 +132,11 @@ def inbound_y(aisles):
 def outbound_y(aisles):
     """출고 레일의 y. 입고처럼 도면의 이 구역에는 없어 임시로 두었다"""
     return [y for y in (7.64,) if y <= (aisles - 1) * PITCH + 1e-6]
+
+
+def empty_y(aisles):
+    """공토트를 내보내는 레일의 y. 마지막 통로 북쪽의 빈 QR 줄에 임시로 두었다"""
+    return [round(aisle_y(aisles)[-1] + 1.56, 3)]
 
 
 # ===== 충전소 (임시 위치): 도면의 이 구역에는 없어 빈 바닥에 두었다 =====
@@ -169,7 +174,7 @@ def floor(aisles):
 def roads(aisles):
     """P40 이 다닐 수 있는 길. 바닥 선에서 벽이나 기둥에 걸리는 곳을 뺀다"""
     points, lines = floor(aisles)
-    docks = [(0.0, y) for y in inbound_y(aisles) + outbound_y(aisles)]    # 입출고 레일은 양옆이 벽이라 동쪽으로만 드나든다
+    docks = [(0.0, y) for y in inbound_y(aisles) + outbound_y(aisles) + empty_y(aisles)]    # 입출고 레일은 양옆이 벽이라 동쪽으로만 드나든다
 
     def blocked(a, b):
         if any(d in (a, b) for d in docks) and a[0] == b[0]:

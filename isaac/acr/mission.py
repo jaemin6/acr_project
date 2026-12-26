@@ -81,7 +81,7 @@ class Mission:
         self.state = {}                 # 로봇 -> 지금 하는 일
         self.spent = {}                 # 로봇 -> {하는 일: 쓴 시간(초)}
         self.battery = {}               # 로봇 -> 배터리. 충전 기능을 끄면 비어 있다
-        self.count = dict(inbound=0, stored=0, orders=0, picked=0, shipped=0, returned=0)
+        self.count = dict(inbound=0, stored=0, orders=0, picked=0, shipped=0, returned=0, emptied=0)
         for c in self.chargers:
             c.user = None
         self.timers = []
@@ -257,12 +257,12 @@ class Mission:
         self.timers.append((self.t + self.flow["work_sec"], done))
 
     def ship(self, s):
-        self.log(f"{s.name}: {self.label(s.tote)} 출고 완료")
+        self.log(f"{s.name}: {self.label(s.tote)} {'공토트 배출' if s.kind == 'empty' else '출고'} 완료")
         self.env.stage.GetPrimAtPath(s.tote).SetActive(False)
         self.hidden.append(s.tote)
         self.busy.discard(s.tote)
         s.tote = None
-        self.add("shipped")
+        self.add("emptied" if s.kind == "empty" else "shipped")
 
     # --- 자리 비우기와 채우기
     def leave(self, tote, place):

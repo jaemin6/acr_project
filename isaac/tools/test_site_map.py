@@ -17,7 +17,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from acr.site import AISLE_W, LOW_Z, WEST_X, aisle_y, inbound_y, load, outbound_y, pps_y, roads, slots
+from acr.site import AISLE_W, LOW_Z, WEST_X, aisle_y, empty_y, inbound_y, load, outbound_y, pps_y, roads, slots
 
 TOTE = (0.40, 0.60, 0.34)
 P40_W, P40_L, P40_H = 0.46, 0.66, 0.34           # 토트 밑으로 들어가는 P40. 리프트를 내린 높이
@@ -97,7 +97,7 @@ for p in list(Usd.PrimRange(root)) + (list(Usd.PrimRange(shelf)) if shelf else [
         hi.append([c[k] + size[k] / 2 for k in range(3)])
 lo, hi = np.array(lo), np.array(hi)
 docks = [p.GetAttribute("acr:dock").Get() for p in root.GetChildren()]
-check("작업대 수", len(docks) == len(pps_y(n)) + len(inbound_y(n)) + len(outbound_y(n)), f"PPS {len(pps_y(n))}곳, 입고 {len(inbound_y(n))}곳")
+check("작업대 수", len(docks) == len(pps_y(n)) + len(inbound_y(n)) + len(outbound_y(n)) + len(empty_y(n)), f"PPS {len(pps_y(n))}곳, 입고 {len(inbound_y(n))}곳, 출고 {len(outbound_y(n))}곳, 공토트 {len(empty_y(n))}곳")
 qr = {(round(q[0], 3), round(q[1], 3)) for q in UsdGeom.PointInstancer.Get(stage, "/World/Zone/Qr").GetPositionsAttr().Get()}
 check("서는 자리마다 QR 이 있음", all((round(d[0], 3), round(d[1], 3)) in qr for d in docks))
 check("P40 이 들어갈 수 있음", not any(hits((-P40_L / 2, d[1] - 0.22, 0.03), (WEST_X[1], d[1] + 0.22, P40_H)) for d in docks))

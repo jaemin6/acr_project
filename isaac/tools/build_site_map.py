@@ -10,7 +10,7 @@ from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade, Vt
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from acr.qr import QR
 from acr.site import (ARM_BASE, ARM_PPS, PACK, PACK_H, PACK_SIZE, PACK_Z, BOXES_D, BOXES_X, EAST_DX, EAST_X, FRAME_W, FRAME_X, LOW_ROW, LOW_Z, PILLARS, PILLAR_SIZE,
-                      P40_CHARGERS, POST, POSTS_X, RACK_D, RACK_H, RS6_CHARGER_X, STORE_Z, WEST_X, aisle_y, bay_slots, floor, inbound_y, load, outbound_y,
+                      P40_CHARGERS, POST, POSTS_X, RACK_D, RACK_H, RS6_CHARGER_X, STORE_Z, WEST_X, aisle_y, bay_slots, empty_y, floor, inbound_y, load, outbound_y,
                       pps_y, rack_rows)
 
 QR_SIZE, LINE = 0.072, 0.012
@@ -173,9 +173,10 @@ def stations(stage, box, aisles):
 
     rails = [(f"IN_{k}", "inbound", y) for k, y in enumerate(inbound_y(aisles), 1)]
     rails += [(f"OUT_{k}", "outbound", y) for k, y in enumerate(outbound_y(aisles), 1)]
+    rails += [(f"EMPTY_{k}", "empty", y) for k, y in enumerate(empty_y(aisles), 1)]
     for name, kind, y in rails:
         root, prim = start(name, kind, y)
-        accent = green if kind == "inbound" else orange
+        accent = {"inbound": green, "outbound": orange, "empty": (0.45, 0.35, 0.80)}[kind]
         x1 = -0.35                                   # 컨베이어 동쪽 끝
         prim.CreateAttribute("acr:beltEnd", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(x1 - BELT_L + 0.35, y, LOW_Z))
         belt(root + "/belt", (BELT_L, 0.50, 0.06), (x1 - BELT_L / 2, y, LOW_Z - 0.03))
