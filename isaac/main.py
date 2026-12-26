@@ -7,11 +7,13 @@ import argparse
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--config", default="robots.yaml", help="configs 폴더의 설정 파일")
+parser.add_argument("--ros", action="store_true", help="ROS 2 로 상태를 내보내고 명령을 받는다 (acr/ros.py)")
+parser.add_argument("--headless", action="store_true", help="화면 없이 실행")
 args, _ = parser.parse_known_args()
 
 from isaacsim import SimulationApp
 
-app = SimulationApp({"headless": False, "width": 1280, "height": 720})
+app = SimulationApp({"headless": args.headless, "width": 1280, "height": 720})
 
 # 아래 모듈은 Isaac Sim 이 켜진 뒤에만 불러올 수 있다
 import sys
@@ -30,10 +32,16 @@ from acr.sim import IsaacEnv
 
 def run():
     cfg = load_config(ROOT / "configs" / args.config, ROOT)
+    if args.ros:
+        from isaacsim.core.utils.extensions import enable_extension
+        enable_extension("isaacsim.ros2.bridge")       # rclpy 를 쓸 수 있게 한다
+        app.update()
+        cfg["settings"]["ros"] = True
     stage = build_scene(app, cfg)
     env = IsaacEnv(stage, cfg["settings"]["show_lidar"])
     ctl = Controller(env, cfg)
-    ctl.connect_keyboard()
+    if not args.headless:
+        ctl.connect_keyboard()
     env.play()
 
     wall0, sim0 = time.time(), env.time()

@@ -243,32 +243,45 @@ def fork_axis(m):
     m.fork_x = 0.18
 
 
-def trial(a):
-    seed, p40, sec, battery = a
-    m, w = world(seed, p40, battery)
+def tick(m, move=True):
+    """한 프레임: 배터리, 작업대, 계획. move 면 로봇도 움직인다"""
+    m.t += DT
+    for n, s in m.state.items():
+        m.battery[n].step(DT, s)
+        m.spent[n][s] = m.spent[n].get(s, 0.0) + DT
+    for s in m.stations:
+        if s.step() == "end":
+            m.ship(s)
+    for item in [i for i in m.timers if i[0] <= m.t]:
+        m.timers.remove(item)
+        item[1]()
+    m.plan()
+    for n, b in m.robots.items() if move else ():
+        b.loaded = m.carrying(n)
+        next(b.task)
 
+
+def fake_pose(m):
+    """로봇 경로를 물으면 그 위치를, 나머지는 포크 회전축의 자리(0.18)를 돌려준다"""
     class Pose:
         def __init__(self, p): self.p = p
         def __mul__(self, o): return self
         def GetInverse(self): return self
         def ExtractTranslation(self): return self.p
-    m.env.pose = lambda path: Pose((m.robots[path].x, m.robots[path].y, 0.0) if path in m.robots else (0.18, 0.0, 0.0))
+    return lambda path: Pose((m.robots[path].x, m.robots[path].y, 0.0) if path in m.robots else (0.18, 0.0, 0.0))
+
+
+def trial(a):
+    seed, p40, sec, battery = a
+    m, w = world(seed, p40, battery)
+
+    m.env.pose = fake_pose(m)
     try:
         m.start()
         last = {n: (b.x, b.y, b.yaw) for n, b in m.robots.items()}
         since, longest = dict.fromkeys(m.robots, 0.0), (0.0, "")
         while m.t < sec:
-            m.t += DT
-            for n, s in m.state.items():
-                m.battery[n].step(DT, s)
-                m.spent[n][s] = m.spent[n].get(s, 0.0) + DT
-            for s in m.stations:
-                if s.step() == "end":
-                    m.ship(s)
-            for item in [i for i in m.timers if i[0] <= m.t]:
-                m.timers.remove(item)
-                item[1]()
-            m.plan()
+            tick(m, move=False)
             for n, b in m.robots.items():
                 b.loaded = m.carrying(n)
                 next(b.task)

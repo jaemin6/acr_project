@@ -13,6 +13,7 @@ from .site import (LOW_ROW, AISLE_W, P40_CHARGERS, P40_HOME, POSTS_X, RS6_CLEAR_
                    WEST_X, in_aisle, roads, under_rack)
 
 RETRY = 0.5           # 길을 받지 못했을 때 다시 묻는 간격 (초)
+SEND_TOL = 0.8        # 명령받은 위치가 QR 에서 이보다 멀면 갈 수 없는 곳으로 본다 (m)
 AISLE_TRIP = 45.0     # 통로를 쓰는 길은 이 시간 안에 도착할 수 있을 때만 잡는다. 막힌 채로 통로를 잡아 두지 않게 (초)
 FRONT, OTHER = 0, 1   # 앞 토트를 잠깐 싣는 로봇 선반, 들고 있던 토트를 잠깐 싣는 선반
 
@@ -36,7 +37,7 @@ class SiteMission(Mission):
         # 4 m 를 갈 때의 평균 속도. 짧은 길에서는 가속하느라 최고 속도를 다 쓰지 못한다
         c = next(r.cfg for r in self.robots.values() if r.cfg["tool"] == "lifter")
         self.planner = Planner(points, lines, 4 / (4 / c["vmax"] + c["vmax"] / c["acc"]))
-        self.loaded = {}
+        self.loaded, self.sent = {}, {}                      # sent: 밖에서 보내라고 한 P40 -> QR
         self.freed, self.since, self.tried = {}, {}, {}     # 통로가 빈 시각, P40 이 기다리기 시작한 시각, 마지막으로 길을 물은 시각
         self.shelf = {}                                  # RS6 -> 로봇 선반에 잠깐 실은 토트
         for cell in self.cells.values():
@@ -245,10 +246,28 @@ class SiteMission(Mission):
             for k in self.zone:
                 self.exit(bot, k)
 
+    # --- 밖에서 온 명령 (acr/ros.py)
+    def request_order(self, want):
+        return self.order(want or None)
+
+    def send(self, name, p):
+        """P40 을 p 에 가장 가까운 QR 로 보낸다. 하던 일을 마친 뒤 출발한다. 보낼 수 있으면 그 QR"""
+        goal = self.node(p)
+        if math.dist(goal, p) > SEND_TOL or goal in self.planner.keep_out:
+            return None
+        self.sent[name] = goal
+        return goal
+
     # --- P40 임무
     def p40_loop(self, bot, lift):
         battery = self.battery.get(bot.name)
         while True:
+            if bot.name in self.sent and self.can_work(bot, "p40"):
+                goal = self.sent.pop(bot.name)
+                self.log(f"{bot.name}: 명령받은 자리 {goal} 로")
+                yield from self.p40_trip(bot, goal)
+                self.log(f"{bot.name}: 명령받은 자리에 도착")
+                continue
             job = self.next_p40() if self.can_work(bot, "p40") else None
             if job:
                 yield from self.p40_job(bot, lift, job)

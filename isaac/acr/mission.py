@@ -219,23 +219,25 @@ class Mission:
         self.log(f"{s.name}: 새 토트 {self.label(path)} 입고")
         s.bring(path)
 
-    def order(self):
+    def order(self, want=None):
+        """토트 하나를 주문한다. want 는 토트 번호. 받았으면 True"""
         ready = [(self.slots[i], t) for i, t in self.where.items()
-                 if t != "예약" and t not in self.busy and self.can_order(self.slots[i])]
+                 if t != "예약" and t not in self.busy and self.can_order(self.slots[i]) and want in (None, self.label(t))]
         if not ready:
-            return
+            return False
         slot, tote = self.rng.choice(ready)
         low = min((s for s in self.slots.values() if self.is_swap(s)
                    and s.id not in self.where and self.aisle_of(s) == self.aisle_of(slot)),
                   key=lambda s: abs(s.pos[0] - slot.pos[0]), default=None)
         if low is None:
-            return
+            return False
         self.where[low.id] = "예약"
         self.busy.add(tote)
         self.add("orders")
         self.log(f"주문 {self.count['orders']}: {self.label(tote)} ({slot.id})")
         self.duty.jobs[self.aisle_of(slot)].append(
             Job(tote, slot, low, lambda: self.p40_jobs.append(Job(tote, low, "pps", lambda: self.work(tote)))))
+        return True
 
     def work(self, tote):
         """PPS 작업이 끝나면 토트를 내보내거나 랙으로 돌려보낸다"""

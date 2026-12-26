@@ -27,6 +27,10 @@ class Controller:
             env.set_wheels(r.root, 0.0, 0.0)
         site = env.stage.GetPrimAtPath("/World/Zone").GetAttribute("acr:site").Get()        # 도면 맵이면 True
         self.mission = (SiteMission if site else Mission)(env, self.robots, cfg) if cfg["flow"]["enabled"] else None
+        self.ros = None
+        if self.settings.get("ros") and self.mission:
+            from .ros import Bridge
+            self.ros = Bridge(self.mission, self.robots)
         print("로봇:", ", ".join(f"{i + 1}={n}" for i, n in enumerate(self.order)))
         print("키: 1~9 로봇선택, M 자동/수동, 방향키 주행, X 정지, R 경로 재시작 (뷰포트 클릭 후)")
 
@@ -54,6 +58,8 @@ class Controller:
             r.step(dt, self.t)
         if self.mission:
             self.mission.step(dt)
+        if self.ros:
+            self.ros.step(dt)
         if self.t >= self.next_draw:
             self.next_draw = self.t + 1.0 / self.settings["scan_hz"]
             self.env.draw([p for r in self.robots.values() for p in r.hits])
