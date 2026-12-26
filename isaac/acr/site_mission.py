@@ -159,8 +159,9 @@ class SiteMission(Mission):
             return not (loaded and under_rack(p, n))
         self.planner.rule[name] = rule
 
-    def p40_trip(self, bot, goal, k=None):
-        """goal 까지 길을 점유하고 간다. k 는 토트를 들고 지나갈 통로. 기다리는 동안 다른 로봇이 비켜 달라면 비킨다"""
+    def p40_trip(self, bot, goal, k=None, rest=False):
+        """goal 까지 길을 점유하고 간다. k 는 토트를 들고 지나갈 통로. 기다리는 동안 다른 로봇이 비켜 달라면 비킨다.
+        rest 는 쉬러 가는 길: 비킨 자리가 남의 길목이 아니면 거기서 쉰다"""
         name, goal = bot.name, self.node(goal)
         self.planner.idle.add(name)
         ask = self.since[name] = self.t
@@ -169,7 +170,7 @@ class SiteMission(Mission):
                 yield from self.p40_follow(bot)
                 self.planner.idle.add(name)
                 continue
-            if self.planner.at(name) == goal:
+            if self.planner.at(name) == goal or rest and self.planner.at(name) not in self.planner.keep_out:
                 break
             turn = k is None or self.my_turn(bot, k)
             if turn and self.t >= ask and self.first(name, k):
@@ -283,7 +284,7 @@ class SiteMission(Mission):
             if self.planner.moving(bot.name):
                 yield from self.p40_follow(bot)
             elif self.planner.at(bot.name) in self.planner.keep_out:                       # 남의 길목이면 대기 자리로
-                yield from self.p40_trip(bot, self.home[bot.name])
+                yield from self.p40_trip(bot, self.home[bot.name], rest=True)
             self.planner.idle.add(bot.name)
             self.state[bot.name] = "일 없음"
             yield
