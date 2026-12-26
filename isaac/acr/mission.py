@@ -194,7 +194,7 @@ class Mission:
         # 주문: PPS 로 오는 중인 토트가 PPS 수보다 적으면 다음 것을 꺼낸다
         pps = [s for s in self.stations if s.kind == "pps"]
         active = self.count["orders"] - self.count["picked"]
-        if self.count["orders"] < f["orders_max"] and active < len(pps) and self.t >= f["orders_after"]:
+        if self.count["orders"] < f["orders_max"] and active < len(pps) + f["orders_ahead"] and self.t >= f["orders_after"]:
             self.order()
 
     def add(self, key):

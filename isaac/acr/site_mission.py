@@ -2,7 +2,7 @@
 
 - 빈 P40 은 랙 밑으로 다닌다. 토트를 들면 통로로 나와 작업대로 간다.
 - 통로 서쪽(교환 구역)은 한 번에 한 로봇만 쓰고, RS6 가 먼저다. P40 은 토트를 들고 통로를 지날 때만 구역을 쓴다.
-- PPS 에서는 P40 이 토트를 든 채로 서 있고, 작업이 끝나면 바로 랙으로 돌려놓는다.
+- PPS 에서는 P40 이 토트를 든 채로 서 있고, 작업이 끝나면 바로 출고 레일이나 랙으로 가져간다.
 """
 import math
 
@@ -22,7 +22,9 @@ class SiteMission(Mission):
 
     def start(self):
         points, lines = roads(len(self.aisles))
-        self.planner = Planner(points, lines)
+        # 4 m 를 갈 때의 평균 속도. 짧은 길에서는 가속하느라 최고 속도를 다 쓰지 못한다
+        c = next(r.cfg for r in self.robots.values() if r.cfg["tool"] == "lifter")
+        self.planner = Planner(points, lines, 4 / (4 / c["vmax"] + c["vmax"] / c["acc"]))
         self.loaded = {}
         self.freed, self.since, self.tried = {}, {}, {}     # 통로가 빈 시각, P40 이 기다리기 시작한 시각, 마지막으로 길을 물은 시각
         super().start()
@@ -265,12 +267,31 @@ class SiteMission(Mission):
         while self.t - t0 < self.flow["work_sec"]:
             yield
         self.add("picked")
+        if self.rng.random() >= self.flow["return_ratio"]:
+            yield from self.p40_ship(bot, lift, job)
+            return
         self.busy.discard(job.tote)
         while not self.take_in(job.tote, job.dst, lambda: self.add("returned")):
             yield                                        # 랙에 자리가 날 때까지
         back = self.p40_jobs.pop()                       # 다른 P40 에게 넘기지 않고 직접 돌려놓는다
         self.log(f"{job.dst.name}: {self.label(job.tote)} 작업 완료, {self.label(back.dst)} 로")
         yield from self.p40_store(bot, lift, back, job.dst)
+
+    def p40_ship(self, bot, lift, job):
+        """작업이 끝난 토트를 통로에 들르지 않고 바로 출고 레일에 내려놓는다. job.dst 는 비워 줄 작업대"""
+        pps = job.dst
+        self.log(f"{pps.name}: {self.label(job.tote)} 작업 완료, 출고로")
+        while (out := next((s for s in self.stations if s.kind == "outbound" and s.free), None)) is None:
+            self.state[bot.name] = "출고 기다림"
+            yield
+        out.reserved = True
+        for _ in self.p40_trip(bot, out.dock):
+            if pps and self.planner.at(bot.name) != self.node(pps.dock):
+                pps.reserved, pps = False, None
+            yield
+        yield from self.p40_lift(bot, lift, out, job.tote, False)
+        self.settle(job.tote, out)
+        out.send()
 
     def p40_store(self, bot, lift, job, pps=None):
         """들고 있는 토트를 주고받는 자리에 놓는다. pps 는 비워 줄 작업대"""

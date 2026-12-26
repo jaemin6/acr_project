@@ -25,14 +25,15 @@ from acr.robot import wrap
 from acr.site_mission import SiteMission
 
 DT, N = 0.1, 4
+RATIO, AHEAD = 0.5, 3      # 랙으로 돌아가는 비율, 미리 꺼내 둘 주문 수
 STUCK = 300.0         # RS6 가 먼저라 P40 은 RS6 의 일이 끝날 때까지 기다릴 수 있다. 이보다 오래 멈추면 막힌 것으로 본다 (초)
-SPEED = {"p40": (1.2, 1.5, 1.8), "rs6": (0.5, 0.5, 0.6)}          # 속도, 가속, 회전
+SPEED = {"p40": (3.0, 3.0, 2.5), "rs6": (0.5, 0.5, 0.6)}          # 속도, 가속, 회전
 
 
 class Bot:
     def __init__(self, name, kind, x, y, yaw, rng):
         self.name, self.kind, self.x, self.y, self.yaw, self.rng = name, kind, x, y, yaw, rng
-        self.cfg, self.base, self.root = {"tool": "fork" if kind == "rs6" else "lifter"}, name, name
+        self.cfg, self.base, self.root = {"tool": "fork" if kind == "rs6" else "lifter", "vmax": SPEED[kind][0], "acc": SPEED[kind][1]}, name, name
         self.v, self.error, self.battery, self.estimated = 0.0, None, {}, False
         self.slow = 1.0
 
@@ -46,7 +47,7 @@ class Bot:
 
     def face(self, yaw):
         while abs(d := wrap(yaw - self.yaw)) > 1e-3:
-            self.yaw = wrap(self.yaw + max(-1, min(1, d / (SPEED[self.kind][2] * DT))) * min(abs(d), SPEED[self.kind][2] * DT))
+            self.yaw = wrap(self.yaw + math.copysign(min(abs(d), SPEED[self.kind][2] * DT), d))
             yield
 
     def line(self, x, y, yaw, vmax=None, safe=True, tol=0.004, within=False):
@@ -170,8 +171,14 @@ class FakeStation:
         if self.moving:
             self.left -= DT
             if self.left <= 0:
-                self.moving, self.w.at[self.tote] = 0, self.w.spot(self.dock)
+                self.moving = 0
+                if self.kind == "outbound":
+                    del self.w.at[self.tote]
+                    return "end"
+                self.w.at[self.tote] = self.w.spot(self.dock)
                 return "dock"
+
+    send = lambda self: self.bring(self.tote)
 
 
 def corners(b):
@@ -199,7 +206,7 @@ def world(seed, p40, battery=100.0, fill=0.25):
     w = World()
     m = SiteMission.__new__(SiteMission)
     m.slots, m.aisles = site.slots(N), site.aisle_y(N)
-    m.flow = dict(inbound_every=30.0, inbound_max=1000, orders_after=0.0, orders_max=1000, work_sec=5.0, return_ratio=1.0)
+    m.flow = dict(inbound_every=30.0, inbound_max=1000, orders_after=0.0, orders_max=1000, work_sec=5.0, return_ratio=RATIO, orders_ahead=AHEAD)
     m.cfg = {"totes": dict(seed=seed, mass=[3, 30]), "flow": m.flow,
              "battery": dict(enabled=True, start=battery, drain_move=0.05, drain_idle=0.01, charge=0.5, idle_low=60.0, idle_time=300.0,
                              idle_max=1, urgent_low=30.0, urgent_full=50.0, stop_low=25.0)}
@@ -207,6 +214,7 @@ def world(seed, p40, battery=100.0, fill=0.25):
     m.robots |= {f"RS6_{k + 1:02d}": Bot(f"RS6_{k + 1:02d}", "rs6", site.RS6_STOP_X, y, math.pi, rng) for k, y in enumerate(m.aisles)}
     m.stations = [FakeStation(w, f"PPS_{i + 1}", "pps", y) for i, y in enumerate(site.pps_y(N))]
     m.stations += [FakeStation(w, f"IN_{i + 1}", "inbound", y) for i, y in enumerate(site.inbound_y(N))]
+    m.stations += [FakeStation(w, f"OUT_{i + 1}", "outbound", y) for i, y in enumerate(site.outbound_y(N))]
     m.chargers = [Charger(f"P40_{i + 1}", "p40", f, d) for i, (f, d) in enumerate(site.P40_CHARGERS)]
     m.chargers += [Charger(f"RS6_{i + 1}", "rs6", (site.RS6_CHARGER_X[0], y), (site.RS6_CHARGER_X[1], y)) for i, y in enumerate(m.aisles)]
     m.tools = {n: FakeFork(w, b, m.slots) if b.kind == "rs6" else FakeLift(w, b) for n, b in m.robots.items()}
@@ -214,7 +222,7 @@ def world(seed, p40, battery=100.0, fill=0.25):
     m.initial = {f"T{i:04d}": s for i, s in enumerate(rng.sample(names, round(len(names) * fill)))}
     w.at = {t: w.spot(m.slots[s].pos) for t, s in m.initial.items()}
     m.created, m.hidden, m.log = [], [], lambda text: None
-    m.env = SimpleNamespace(stage=None, pose=lambda b: SimpleNamespace(
+    m.env = SimpleNamespace(stage=MagicMock(), pose=lambda b: SimpleNamespace(
         ExtractTranslation=lambda: (m.robots[b].x, m.robots[b].y, 0.0) if b in m.robots else (0.0 if b.endswith("fork_rotate") else 0.0,) * 3))
 
     def add_tote(stage, tid, pos, mass, yaw=0.0):
@@ -249,7 +257,8 @@ def trial(a):
                 m.battery[n].step(DT, s)
                 m.spent[n][s] = m.spent[n].get(s, 0.0) + DT
             for s in m.stations:
-                s.step()
+                if s.step() == "end":
+                    m.ship(s)
             for item in [i for i in m.timers if i[0] <= m.t]:
                 m.timers.remove(item)
                 item[1]()
