@@ -207,6 +207,18 @@ def rs6_chargers(aisles):
     return [((RS6_CHARGER_X[0], y), (RS6_CHARGER_X[1], y)) for k, y in enumerate(aisle_y(aisles)) if not has_east(k, aisles)]
 
 
+def rs6_codes(aisles):
+    """세로길 동쪽에서 RS6 만 읽는 QR. 현장에는 있지만 도면에는 표시가 없어, 간격(1 m 안쪽)은 정한 값이다"""
+    x0, out = round(EAST_X + EAST_DX[-1], 3), []
+    for k, y in enumerate(aisle_y(aisles)):
+        if has_east(k, aisles):
+            end = max(BAYS[b][1] for row in layout(aisles)[2 * k:2 * k + 2] for b in row)
+            out += [(round(x0 + 0.95 * i, 3), y) for i in range(1, int((end - x0) / 0.95) + 2)]
+        else:
+            out += [(round((x0 + RS6_CHARGER_X[1]) / 2, 3), y), (RS6_CHARGER_X[1], y)]
+    return out
+
+
 # ===== 존의 모양: 로봇이 쓰는 네모들을 합친 것. 그 바깥 둘레가 펜스다 =====
 GAP = 0.6                                        # 랙 뒤와 펜스 사이. 랙 밑의 P40 이 라이다로 멈추지 않을 만큼
 SIDE = 0.95                                      # 랙이 없는 쪽에서 통로 중심과 펜스 사이
