@@ -4,6 +4,7 @@ base: robots.yaml
 
 settings:
   map: assets/env/site_map.usd
+  pose: estimated            # 엔코더와 바닥 QR 로 추정한 위치로 달린다. "true" 면 시뮬레이터의 정확한 위치 (비교용)
 
 totes:
   fill: 0.2                  # 보관 자리 4416곳 중 약 880개. 더 채우면 느려진다
