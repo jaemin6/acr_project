@@ -2,55 +2,62 @@
 
 Simulation and control system for an Autonomous Case-handling Robot (ACR) in automated warehouses
 
-자동화 창고에서 토트(보관 상자)를 옮기는 로봇 두 종류를 NVIDIA Isaac Sim 4.5 로 구현하는 프로젝트입니다.
-**개발 중**이며, 지금은 여러 대를 함께 운영하는 단계입니다.
+자동화 창고에서 토트(보관 상자)를 옮기는 로봇 14대와 집품용 로봇 암 5대를 NVIDIA Isaac Sim 4.5 로 구현한 프로젝트입니다.
+실제 물류센터 도면의 치수로 맵을 만들었고, 입고부터 보관, 집품, 출고, 공토트 배출까지 사람 없이 돌아갑니다. ROS 2 로 상태를 보고 명령을 보낼 수 있습니다.
 
-![창고 맵](isaac/docs/images/03_map.png)
+![전체](isaac/docs/videos/06_site_site_map.gif)
+
+| 작업대와 레일 | 토트에서 물건을 꺼내는 암 |
+|---|---|
+| ![작업대](isaac/docs/videos/06_site_site_west.gif) | ![암](isaac/docs/videos/06_site_arm.gif) |
+
+통로 안에서 토트를 넣고 빼는 RS6: [영상](isaac/docs/videos/06_site_aisle.mp4). 화면 왼쪽 위 숫자는 시뮬레이션 시간과 배속입니다.
 
 ## 로봇과 역할
 
-| 로봇 | 역할 | 토트를 잡는 방법 |
-|---|---|---|
-| **P40** | 인바운드, PPS(작업 공간)와 랙 맨 아래 단 사이를 운반 | 밑으로 들어가 들어 올림 |
-| **RS6** | 랙 맨 아래 단과 위 단 사이를 옮김 | 포크로 양옆을 흡착해 당김 |
+| 로봇 | 수 | 하는 일 | 토트를 잡는 방법 | 속도 |
+|---|---|---|---|---|
+| **P40** | 8 | 레일, 작업대, 랙 맨 아래 단 사이를 운반 | 밑으로 들어가 들어 올림 | 3 m/s |
+| **RS6** | 6 | 랙 맨 아래 단과 위 8단 사이를 옮김 | 포크로 앞면을 흡착해 당김 | 1.8 m/s, 토트를 들면 1.4 m/s |
+| **프랑카 판다** | 5 | 존 밖에서 PPS 너머로 팔을 뻗어 토트의 물건을 꺼내고, 존 밖의 포장 상자에 담음 | 흡착컵으로 윗면을 흡착 | |
 
 ```
-들어오기: 인바운드 -> P40 -> 랙 맨 아래 단 -> RS6 -> 위 단
-나가기:   위 단 -> RS6 -> 맨 아래 단 -> P40 -> PPS -> 출고, 또는 다시 랙으로
+입고:   입고 레일 -> P40 -> 랙 맨 아래 단 -> RS6 -> 위 단
+집품:   위 단 -> RS6 -> 맨 아래 단 -> P40 -> PPS 에서 암이 물건 1~3개를 꺼내 존 밖의 상자로
+그 뒤:  물건이 남음 -> 랙으로 복귀 또는 출고 레일
+        토트가 빔   -> 공토트 레일
 ```
 
-| P40 | RS6 |
+## 핵심 기능
+
+- **P40 경로 계획**: 임무를 받으면 도착할 때까지의 길을 시간까지 정해 미리 점유합니다. 노는 로봇은 길을 비키고, 길이 겹치면 돌아가거나 순서대로 지나갑니다. 통로에서는 RS6 가 항상 먼저입니다.
+- **RS6 통로 이어받기**: 통로마다 1대가 맡고, 충전하러 가면 다른 RS6 가 그 통로를 이어받습니다.
+- **앞뒤 두 줄 보관**: 안쪽 토트를 꺼낼 때 앞 토트를 로봇 선반에 잠깐 싣고, 끝나면 제자리에 돌려놓습니다.
+- **존 밖에서 집품**: PPS 가 존의 경계에 있습니다. 로봇은 존 안에만 다니고 암과 포장 상자는 존 밖에 있습니다. 암이 닿지 않는 쪽은 P40 이 제자리에서 돌아 보여 줍니다.
+- **충전**: 잔량과 일이 있는지에 따라 스스로 충전하고 돌아옵니다.
+- **위치 추정**: 바퀴 엔코더와 바닥 QR 을 칼만 필터로 합칩니다. 도면 맵에서는 계산만 하고, 주행에는 시뮬레이터의 위치를 씁니다.
+
+## 맵
+
+- 통로 6개(폭 1.15 m), 보관 8단, 보관 자리 4,896곳, 바닥 QR 841개
+- 입고 레일 4개, 작업대(PPS) 5곳, 출고 레일 2개, 공토트 레일 1개, 충전소 7곳
+- 랙, 통로, 작업대, QR 간격은 도면 치수입니다. 레일과 충전소는 도면의 이 구역에 없어 임시로 놓았습니다.
+- 존은 네모가 아닙니다. 줄마다 랙 길이가 다르고, 그물 펜스가 그 모양을 따라 꺾입니다. 줄 길이는 도면의 들쭉날쭉한 모양을 참고해 정했습니다.
+- 랙 배치는 `isaac/configs/map.yaml` 의 그림(`#` 은 랙, `.` 은 빈자리)을 고친 뒤 `tools/build_site_map.py` 로 다시 만들고, `tools/inspect_map.py` 로 로봇이 걸리는 곳이 없는지 확인합니다.
+
+## 결과
+
+| 시험 | 결과 |
 |---|---|
-| ![P40](isaac/docs/images/03_p40.png) | ![RS6](isaac/docs/images/02_fork.png) |
+| Isaac Sim 에서 전체 흐름 600초, 조건 2가지 | 모두 통과. 입고 26, 27건, 집품 24, 25건 |
+| 암이 P40 위의 토트에서 물건 꺼내기 | 126개 중 126개, 놓은 위치 오차 최대 6 mm |
+| 가짜 로봇으로 600초, 조건 40가지 | 모두 막힘과 충돌 없이 통과. 집품 평균 35건 (배터리 31% 로 시작하면 25건) |
+| 맵 전수 검사 | P40 의 길 1,349개, 도는 자리 597곳 중 걸리는 곳 0 |
+| ROS 2 상태 받기, 주문, P40 보내기 | 통과 |
 
-## 현재 구성
+가짜 로봇 시험은 물리를 계산하지 않아 빠르지만 처리량이 Isaac 보다 많이 나옵니다.
 
-- 랙 80개(5단), 통로 4개(폭 1.40 m), 보관 위치 640곳
-- 인바운드 1곳, PPS 2곳, 충전소 6곳(P40 2, RS6 4)
-- 토트 60 x 40 x 34 cm, 3~30 kg, 처음에 384개 배치
-- RS6 4대(통로마다 1대), P40 3대
-
-## 진행 상황
-
-- [x] 주행: 바퀴 구동, 라이다 장애물 정지, 키보드 조작
-- [x] 1단계: 랙에 토트 배치, 위치 번호
-- [x] 2단계: RS6 리프트와 포크
-- [x] 3단계: P40 과 RS6 를 잇는 물류 흐름 (각 1대)
-- [x] 4단계: 여러 대 운영
-  - [x] RS6 4대
-  - [x] P40 3대: 길 예약, 선착순, 비켜 주기, 2차선
-  - [x] RS6 가 통로를 옮겨 다니며 빈자리를 이어받기
-  - [x] 충전: 유휴 충전, 긴급 충전, 충전소 나눠 쓰기
-- [ ] 5단계: 위치 추정 (진행 중)
-  - [x] 엔코더로 위치 계산
-  - [x] 바닥 QR 221개 배치, QR 로 바로잡기
-  - [ ] 추정 위치로만 움직이기
-
-### 알려진 문제
-
-- **처리량이 낮습니다.** PPS 작업이 600초에 4~7건입니다. P40 3대가 거의 쉬지 않고 움직여, P40 의 이동과 길 기다림이 병목입니다.
-- 로봇은 시뮬레이터가 알려 주는 정확한 위치를 씁니다. 엔코더와 QR 로 추정한 위치는 계산만 하고 아직 쓰지 않습니다.
-- 길이 정해져 있어, 앞에 장애물이 있으면 멈추고 돌아가지 못합니다.
+문제가 생긴 과정과 실패한 시도, 해결 방법은 [개발일지](isaac/docs/개발일지.md)에 정리했습니다.
 
 ## 실행
 
@@ -59,7 +66,8 @@ Isaac Sim 4.5 와 NVIDIA GPU 가 필요합니다. RTX 4070 Laptop(8 GB), RAM 30 
 
 ```bash
 cd isaac
-~/isaac-sim/python.sh main.py
+~/isaac-sim/python.sh main.py                        # 도면 맵
+~/isaac-sim/python.sh main.py --config robots.yaml   # 처음에 만든 작은 맵
 ```
 
 실행하면 로봇이 자동으로 일을 시작합니다. 키보드는 화면을 한 번 클릭한 뒤 사용합니다.
@@ -70,57 +78,66 @@ cd isaac
 | M | 자동 / 수동 전환 |
 | 방향키 | 수동 주행 |
 | X | 정지 |
-| R | 경로 다시 시작 (물류 임무 중에는 무시) |
 
-로봇 수, 토트, 입고 간격, 출고 비율은 `isaac/configs/robots.yaml` 에서 바꿉니다.
+로봇 수와 속도, 토트 양, 입고 간격, 출고 비율, 주문마다 꺼내는 물건 수는 `isaac/configs/site.yaml` 에서 바꿉니다.
+
+### ROS 2 (Humble)
+
+```bash
+~/isaac-sim/python.sh main.py --ros                  # 터미널 1
+
+source /opt/ros/humble/setup.bash                    # 터미널 2
+python3 tools/ros_client.py watch                    # 상태 보기
+python3 tools/ros_client.py order                    # 토트 주문
+python3 tools/ros_client.py goto P40_01 4.2 3.8      # P40 보내기
+```
+
+| 토픽 | 형식 | 내용 |
+|---|---|---|
+| `/<로봇>/odom`, `/tf` | Odometry, TFMessage | 위치와 속도 |
+| `/<로봇>/battery`, `/<로봇>/state` | BatteryState, String | 배터리, 하는 일 |
+| `/PPS_1/joint_states` ~ `/PPS_5/joint_states` | JointState | 암 관절 각도 |
+| `/acr/status` | String (JSON) | 처리한 수 |
+| `/acr/order` (받음) | String | 주문할 토트 번호. 비우면 아무거나 |
+| `/<P40>/goal_pose` (받음) | PoseStamped | 가장 가까운 QR 로 이동 |
 
 ## 테스트
 
-창 없이 실행되고 스스로 종료합니다. `isaac` 폴더에서 실행합니다.
+`isaac` 폴더에서 실행합니다. 스스로 끝나고 통과 여부를 알려 줍니다.
 
-| 명령 (`~/isaac-sim/python.sh` 뒤에 입력) | 확인하는 것 | 결과 |
-|---|---|---|
-| `tools/test_drive.py` | 명령한 속도와 실제 속도 | 통과 |
-| `tools/test_drive.py --mode auto` | 자동 주행 | 통과 |
-| `tools/test_totes.py` | 토트가 제자리에 있는지 | 통과 |
-| `tools/test_fork.py` | RS6 가 토트를 넣고 빼기 | 통과 |
-| `tools/test_p40.py` | P40 이 토트를 들고 내려놓기 | 통과 |
-| `tools/test_mission.py --flow inbound` | 입고 → 보관 | 통과 |
-| `tools/test_mission.py --flow ship` | 주문 → PPS → 출고 | 통과 |
-| `tools/test_mission.py --flow return` | 주문 → PPS → 랙 복귀 | 통과 |
-| `tools/test_traffic.py` | P40 3대가 서로 막지 않는지 (600초). `--battery P40_01=29` 로 잔량을 정할 수 있음 | 통과 |
-| `tools/test_charge.py` | P40 과 RS6 가 충전하고 돌아오기 | 통과 |
-| `tools/test_qr.py` | 다니는 모든 길에 바닥 QR 이 있는지 | 통과 |
-| `tools/test_encoder.py` | 엔코더만 쓸 때와 QR 보정의 오차 | 측정용 |
+| Isaac Sim 이 필요한 것 (`~/isaac-sim/python.sh` 뒤에 입력) | 확인하는 것 |
+|---|---|
+| `tools/test_traffic.py --config site.yaml` | 600초 동안 전체 흐름이 막히지 않고 토트가 떨어지지 않는지. `--seed` 로 조건을 바꿈 |
+| `tools/test_mission.py --config site.yaml --flow inbound` | 입고 → 보관. `ship`(출고), `return`(복귀)도 있음 |
+| `tools/test_arm.py --all --p40` | 암이 P40 위의 토트에서 물건을 모두 꺼내는지 |
+| `tools/test_fork.py`, `test_p40.py`, `test_drive.py`, `test_charge.py` | 포크, 리프트, 주행, 충전 |
 
-아래는 Isaac Sim 없이 `python3` 로 바로 실행합니다.
-
-| 명령 (`python3` 뒤에 입력) | 확인하는 것 | 결과 |
-|---|---|---|
-| `tools/test_reserve.py` | 길 예약 규칙 | 통과 |
-| `tools/test_trips.py` | 가짜 로봇의 무작위 이동과 충전소 나눠 쓰기 | 통과 |
-| `tools/test_duty.py` | RS6 통로 이어받기 규칙 | 통과 |
-| `tools/test_battery.py` | 충전 규칙과 충전소 고르기 | 통과 |
-| `tools/test_localizer.py` | 엔코더 계산과 QR 보정 | 통과 |
+| 필요 없는 것 (`python3` 뒤에 입력) | 확인하는 것 |
+|---|---|
+| `tools/test_site_mission.py` | 가짜 로봇으로 전체 임무를 여러 조건에서 반복 |
+| `tools/test_planner.py` | 경로 계획기: 부딪히지 않고 모두 도착하는지 |
+| `tools/inspect_map.py` | 맵 전체에서 로봇이 지나가거나 돌 때 걸리는 곳 (USD 파이썬 필요. 없으면 `python.sh` 로 실행) |
+| `tools/test_panda.py` | 암이 닿는 범위 |
+| `tools/test_ros.py` | ROS 2 상태와 명령 (ROS 2 환경에서 실행) |
+| `tools/test_battery.py`, `test_duty.py`, `test_localizer.py`, `test_site.py` | 충전 규칙, 통로 이어받기, 위치 추정, 도면 치수 |
 
 ## 폴더
 
 ```
 isaac/
   main.py               실행 파일
-  configs/robots.yaml   로봇, 토트, 물류 흐름 설정
-  acr/                  로봇 제어, 임무 관리, 교통 정리, 컨베이어, 토트
+  configs/              site.yaml(도면 맵), map.yaml(통로 수와 랙 배치), robots.yaml(공통 설정과 작은 맵)
+  acr/                  로봇 제어, 임무, 경로 계획, 암, ROS 2
   assets/               로봇과 맵 USD
-  tools/                USD 생성 스크립트와 자동 테스트
-  docs/개발일지.md       문제, 실패한 시도, 해결 과정
+  tools/                맵 생성, 테스트, 영상 녹화, ROS 2 클라이언트
+  docs/                 개발일지, 영상, 그림
 isaac_backup_1223/      이전 버전 백업
 ```
 
-로봇이나 맵을 다시 만들 때는 `tools/build_assets.py rs6 p40 map` 을 실행합니다.
-`isaac/scenes/` 의 USD 는 예전 맵 기준이며 `main.py` 는 사용하지 않습니다.
+## 한계
 
-## 개발 기록
-
-문제가 생긴 과정과 실패한 시도, 해결 방법은 [개발일지](isaac/docs/개발일지.md)에 정리했습니다.
-
-로봇과 창고의 일부 치수는 추정값이라 실제 장비와 다를 수 있습니다. 목록은 개발일지 끝에 있습니다.
+- 로봇은 시뮬레이터가 알려 주는 정확한 위치로 움직입니다. 추정 위치로 달리는 것은 다음 단계입니다.
+- 다 찬 포장 상자는 새것으로 바뀝니다. 상자를 실어 내는 과정은 없습니다.
+- 흡착은 진공 압력을 계산하지 않고, 맞게 닿으면 붙는 것으로 봅니다.
+- 암은 물건의 위치를 카메라가 아니라 시뮬레이터에서 받습니다.
+- 로봇의 일부 치수와 속도는 추정값이라 실제 장비와 다를 수 있습니다. 목록은 개발일지 끝에 있습니다.
