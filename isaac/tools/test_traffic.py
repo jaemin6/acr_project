@@ -29,6 +29,7 @@ from pathlib import Path
 from pxr import Gf
 
 ROOT = Path(__file__).resolve().parent.parent
+MOVED = 50.0      # 보관 중인 토트가 자리에서 이보다 벗어나면 떨어지거나 밀린 것으로 본다 (mm)
 sys.path.insert(0, str(ROOT))
 
 from acr.config import load_config
@@ -77,8 +78,10 @@ def main():
 
     print(f"[측정] 위치: {cfg['settings']['pose']}, 추정 오차 최대", {
         n: f"{r.pose_err[0] * 1000:.0f} mm {math.degrees(r.pose_err[1]):.1f}도" for n, r in ctl.robots.items()})
+    held = {f.tote for f in m.tools.values() if getattr(f, "tote", None)} | set(getattr(m, "shelf", {}).values())
+    print(f"[측정] RS6 가 들고 있는 토트: {sorted(m.label(t) for t in held)}")
     off = sorted(((env.pose(t).ExtractTranslation() - Gf.Vec3d(*m.slots[i].pos)).GetLength() * 1000, i)
-                 for i, t in m.where.items() if t != "예약" and t not in m.busy)[::-1]
+                 for i, t in m.where.items() if t != "예약" and t not in m.busy | held)[::-1]
     print(f"[측정] 보관 중인 토트가 자리에서 벗어난 거리: 큰 것부터 {[f'{i} {d:.0f} mm' for d, i in off[:6]]}")
     print(f"[테스트] 시간 {m.t:.0f}초, 처리 {m.count}")
     print("[테스트] 통로 담당:", {k + 1: n for k, n in m.duty.owner.items()},
@@ -96,6 +99,7 @@ def main():
     print("[테스트] P40 이 쓴 시간:", ", ".join(f"{k} {100 * v / sum(total.values()):.0f}%"
                                          for k, v in sorted(total.items(), key=lambda i: -i[1])))
     print(f"[테스트] P40 중심 사이 최소 거리: {nearest[0]:.2f} m ({nearest[1]})")
+    errors += [f"{i} 의 토트가 {d:.0f} mm 벗어남" for d, i in off if d > MOVED]
     ok = not stuck and not errors
     print(f"[테스트] 교통: {'; '.join(errors) or (f'막힘 {stuck}' if stuck else '막힘 없음')} | {'통과' if ok else '실패'}")
     return 0 if ok else 1
