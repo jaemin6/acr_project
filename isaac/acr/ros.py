@@ -99,8 +99,8 @@ class Bridge:
         for name, cell in self.mission.cells.items():
             j = JointState()
             j.header.stamp = now
-            j.name = [f"panda_joint{i}" for i in range(1, 8)] + ["panda_finger_joint1", "panda_finger_joint2"]
-            j.position = [float(q) for q in cell.arm.q] + [float(cell.arm.finger)] * 2
+            j.name = [f"panda_joint{i}" for i in range(1, 8)]
+            j.position = [float(q) for q in cell.arm.q]
             self.joints[name].publish(j)
 
     def slow(self, now):

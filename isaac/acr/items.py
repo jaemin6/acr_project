@@ -5,35 +5,30 @@
 import random
 from dataclasses import dataclass
 
-KINDS = 16
+KINDS = 18
 CLASS = "/_ToteItems"          # 배치별 모양 (화면에는 나오지 않음)
 LOOSE = "/World/Items"         # 집을 수 있게 풀어 놓은 물건
 FLOOR = 0.015                  # 토트 바닥판 두께
-CELLS = [(x, y) for y in (-0.17, 0.0, 0.17) for x in (-0.08, 0.08)]        # 토트 안의 여섯 자리 (토트 기준). 옆벽에 더 가까우면 암의 손목이 벽을 스친다
+CELLS = [(x, y) for y in (-0.17, 0.0, 0.17) for x in (-0.08, 0.08)]        # 토트 안의 여섯 자리 (토트 기준). 옆벽에 더 가까우면 암의 손목이 벽을 스친다 (손목은 흡착봉보다 넓다)
 COLORS = ((0.85, 0.25, 0.2), (0.95, 0.75, 0.2), (0.3, 0.65, 0.35), (0.9, 0.9, 0.88), (0.45, 0.3, 0.65), (0.75, 0.55, 0.35))
 DENSITY = 250.0                # 작은 종이 상자 정도 (kg/m³)
 
 
 @dataclass
 class Item:
-    shape: str          # "box" 또는 "can". 암은 box 만 집는다
+    shape: str          # "box" 또는 "can"
     size: tuple         # 토트의 x, y, 높이 방향 크기 (m)
     pos: tuple          # 토트 바닥 중심에서 물건 중심까지
     color: tuple
 
 
 def layout(k):
-    """k 번째 배치. 상자가 적어도 3개이고, 암이 양쪽 방향에서 모두 닿는 가운데 줄은 항상 상자다"""
+    """k 번째 배치. 물건은 1개에서 6개까지. 적게 든 토트는 집품하다 보면 비어서 공토트가 된다"""
     rng, out = random.Random(1000 + k), []
-    side = ["box"] + [rng.choice(("box", "can")) for _ in range(3)]
-    rng.shuffle(side)
-    shapes = side[:2] + ["box", "box"] + side[2:]
-    for (x, y), shape in zip(CELLS, shapes):
-        h = rng.uniform(0.05, 0.10)
-        if shape == "box":
-            size = (rng.uniform(0.05, 0.10), rng.uniform(0.035, 0.06), h)      # 손가락은 y 방향으로 집는다 (최대 0.08)
-        else:
-            size = (rng.uniform(0.05, 0.07),) * 2 + (h,)
+    for n in sorted(rng.sample(range(len(CELLS)), 1 + k % len(CELLS))):
+        x, y = CELLS[n]
+        shape, h = rng.choice(("box", "box", "can")), rng.uniform(0.05, 0.10)
+        size = (rng.uniform(0.05, 0.10), rng.uniform(0.035, 0.06), h) if shape == "box" else (rng.uniform(0.05, 0.07),) * 2 + (h,)
         out.append(Item(shape, size, (x + rng.uniform(-0.005, 0.005), y + rng.uniform(-0.01, 0.01), FLOOR + h / 2), rng.choice(COLORS)))
     return out
 
@@ -82,6 +77,7 @@ class Contents:
 
     def __init__(self, env):
         self.env, self.left, self.loose = env, {}, {}
+        self.made = 0          # 지금까지 푼 물건 수. 같은 토트가 다시 와도 이름이 겹치지 않게 번호를 이어 붙인다
 
     def items(self, tote):
         return self.left[tote] if tote in self.left else layout(kind_of(tote))
@@ -92,8 +88,9 @@ class Contents:
         stage, base = self.env.stage, self.env.pose(tote)
         self.hide(tote)
         out, name = {}, tote.split("/")[-1]
-        for i, item in enumerate(self.items(tote)):
-            path = f"{LOOSE}/{name}_{i}"
+        for item in self.items(tote):
+            self.made += 1
+            path = f"{LOOSE}/{name}_{self.made}"
             xf = UsdGeom.Xform.Define(stage, path)
             m = Gf.Matrix4d().SetTranslate(Gf.Vec3d(item.pos[0], item.pos[1], item.pos[2] + 0.001)) * base
             xf.AddTransformOp().Set(m)
@@ -113,6 +110,17 @@ class Contents:
                 p = (self.env.pose(path) * inv).ExtractTranslation()
                 left.append(Item(item.shape, item.size, tuple(p), item.color))
                 self.env.stage.RemovePrim(path)
+        self.show(tote, left)
+
+    def take(self, tote, n):
+        """사람이 일하는 작업대: 물건 n 개를 없앤다. 꺼낸 개수"""
+        items = self.items(tote)
+        n = min(n, len(items))
+        self.hide(tote)
+        self.show(tote, items[n:])
+        return n
+
+    def show(self, tote, left):
         self.left[tote] = left
         self.env.stage.DefinePrim(tote + "/left", "Xform")
         for i, item in enumerate(left):

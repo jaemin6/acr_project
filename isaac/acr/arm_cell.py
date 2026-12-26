@@ -1,7 +1,6 @@
-"""암이 일하는 작업대: P40 이 가져온 토트에서 상자 하나를 꺼내 포장 상자에 담는다."""
+"""암이 일하는 작업대: P40 이 가져온 토트에서 주문한 개수만큼 꺼내 포장 상자에 담는다."""
 from .arm import Arm
 from .axes import TaskError
-from .items import Contents
 from .scene import add_arms
 from .site import PACK_H
 
@@ -19,9 +18,9 @@ class Cell:
 
     def reset(self):
         self.arm.home()
-        self.contents.reset()
         self.task, self.ready = None, True               # ready: 토트에서 손을 뗐는지
-        self.packed, self.picked, self.missed = [], 0, 0
+        self.packed, self.taken = [], []                 # 포장 상자에 담은 물건, 지금 토트에서 꺼낸 물건
+        self.picked = self.missed = 0
 
     def step(self, dt):
         if self.task:
@@ -35,56 +34,64 @@ class Cell:
                 self.task = self.recover()
         self.arm.step(dt)
 
-    def take_from(self, tote):
-        """P40 이 부른다. 암이 토트에서 물건을 꺼내 들고 비켜날 때까지 기다린다"""
+    def take_from(self, tote, n):
+        """P40 이 부른다. 암이 토트에서 물건 n 개를 꺼내고, 마지막 것을 들어 비켜날 때까지 기다린다"""
         while self.task:                                 # 앞 토트의 물건을 아직 담는 중
             yield
         self.ready, self.tote = False, tote
-        self.task = self.work(tote)
+        self.task = self.work(tote, n)
         while not self.ready:
             yield
 
-    def work(self, tote):
+    def work(self, tote, n):
         yield from self.arm.wait(SETTLE)
         loose = self.contents.release(tote)
+        n = min(n, len(loose))
         yield from self.arm.wait(SETTLE)
         rim = self.env.pose(tote).ExtractTranslation()[2] + self.tote_h
-        item = self.arm.choose(loose, rim)
-        ok = item and (yield from self.arm.pick(item, loose[item].size, rim))
-        self.contents.pack(tote, taken=[item] if ok else [])
-        if not ok:
-            self.missed += 1
-            self.log(f"{self.name}: {tote.split('/')[-1]} 에서 " + (f"상자를 집지 못함: {self.arm.why}" if item else "집을 상자가 없음"))
-            self.ready = True
-            yield from self.arm.rest()
-            return
-        size = loose[item].size
-        if len(self.packed) == len(SPOTS):               # 다 찬 포장 상자는 새것으로 바꾼다
+        for k in range(1, n + 1):
+            item = self.arm.choose({p: i for p, i in loose.items() if p not in self.taken}, rim)
+            ok = item and (yield from self.arm.pick(item, loose[item].size, rim))
+            if not ok:
+                self.missed += 1
+                self.log(f"{self.name}: {tote.split('/')[-1]} 에서 " + (f"물건을 집지 못함: {self.arm.why}" if item else "닿는 물건이 없음"))
+                break
+            self.taken.append(item)
+            if k == n:
+                self.leave()                             # 마지막 물건은 이미 토트 위로 올라왔다
+            yield from self.put(item, loose[item].size)
+        if not self.ready:
+            self.leave()
+        yield from self.arm.rest()
+
+    def put(self, item, size):
+        """들고 있는 물건을 포장 상자의 다음 자리에 놓는다. 다 찬 상자는 새것으로 바꾼다"""
+        if len(self.packed) == len(SPOTS):
             for p in self.packed:
                 self.env.stage.RemovePrim(p)
             self.packed = []
             self.log(f"{self.name}: 포장 상자 교체")
         x, y = SPOTS[len(self.packed)]
-        spot = (self.pack[0] + x, self.pack[1] + y, self.pack[2] + size[2] - min(0.03, size[2] / 2) + 0.01)
         self.packed.append(item)
-        self.ready = True                                # 물건은 이미 토트 위로 올라왔다
-        yield from self.arm.place(spot, self.pack[2] + PACK_H)
+        yield from self.arm.place((self.pack[0] + x, self.pack[1] + y, self.pack[2]), size, self.pack[2] + PACK_H)
         self.picked += 1
         self.log(f"{self.name}: {item.split('/')[-1]} 를 포장 상자에 담음 ({self.picked}개째)")
-        yield from self.arm.rest()
+
+    def leave(self):
+        """토트에 남은 물건을 다시 붙이고 P40 을 보낸다"""
+        self.contents.pack(self.tote, taken=self.taken)
+        self.taken, self.ready = [], True
 
     def recover(self):
-        """문제가 생기면 손을 펴고 곧게 위로 뺀 뒤 기준 자세로 돌아간다"""
-        if self.tote in self.contents.loose:
-            yield from self.arm.grip(0.04)
-            tip = self.arm.tip()
-            yield from self.arm.line(tip, (tip[0], tip[1], max(tip[2], 1.0)), 0.0)
-            self.contents.pack(self.tote)
-        self.ready = True
+        """문제가 생기면 물건을 놓고 곧게 위로 뺀 뒤 기준 자세로 돌아간다"""
+        self.arm.release()
+        tip = self.arm.tip()
+        yield from self.arm.line(tip, (tip[0], tip[1], max(tip[2], 1.05)), 0.0)
+        if not self.ready:
+            self.leave()
         yield from self.arm.rest()
 
 
-def make_cells(env, cfg, log):
+def make_cells(env, cfg, log, contents):
     arms = add_arms(env.stage)
-    contents = Contents(env) if arms else None
     return {n: Cell(env, n, root, contents, cfg["totes"]["size"][2], log) for n, root in arms.items()}

@@ -21,6 +21,7 @@ sys.modules.setdefault("yaml", sys.modules.get("yaml") or __import__("yaml"))
 import acr.mission as mission
 from acr import site
 from acr.charger import Charger
+from acr.items import Contents
 from acr.robot import wrap
 from acr.site_mission import SiteMission
 
@@ -176,7 +177,7 @@ class FakeStation:
             self.left -= DT
             if self.left <= 0:
                 self.moving = 0
-                if self.kind == "outbound":
+                if self.kind in ("outbound", "empty"):
                     del self.w.at[self.tote]
                     return "end"
                 self.w.at[self.tote] = self.w.spot(self.dock)
@@ -210,7 +211,7 @@ def world(seed, p40, battery=100.0, fill=0.25):
     w = World()
     m = SiteMission.__new__(SiteMission)
     m.slots, m.aisles = site.slots(N), site.aisle_y(N)
-    m.flow = dict(inbound_every=30.0, inbound_max=1000, orders_after=0.0, orders_max=1000, work_sec=5.0, return_ratio=RATIO, orders_ahead=AHEAD)
+    m.flow = dict(inbound_every=30.0, inbound_max=1000, orders_after=0.0, orders_max=1000, work_sec=5.0, return_ratio=RATIO, pick_items=[1, 3], orders_ahead=AHEAD)
     m.cfg = {"totes": dict(seed=seed, mass=[3, 30]), "flow": m.flow,
              "battery": dict(enabled=True, start=battery, drain_move=0.05, drain_idle=0.01, charge=0.5, idle_low=60.0, idle_time=300.0,
                              idle_max=1, urgent_low=30.0, urgent_full=50.0, stop_low=25.0)}
@@ -219,6 +220,7 @@ def world(seed, p40, battery=100.0, fill=0.25):
     m.stations = [FakeStation(w, f"PPS_{i + 1}", "pps", y) for i, y in enumerate(site.pps_y(N))]
     m.stations += [FakeStation(w, f"IN_{i + 1}", "inbound", y) for i, y in enumerate(site.inbound_y(N))]
     m.stations += [FakeStation(w, f"OUT_{i + 1}", "outbound", y) for i, y in enumerate(site.outbound_y(N))]
+    m.stations += [FakeStation(w, f"EMPTY_{i + 1}", "empty", y) for i, y in enumerate(site.empty_y(N))]
     m.chargers = [Charger(f"P40_{i + 1}", "p40", f, d) for i, (f, d) in enumerate(site.P40_CHARGERS)]
     m.chargers += [Charger(f"RS6_{i + 1}", "rs6", (site.RS6_CHARGER_X[0], y), (site.RS6_CHARGER_X[1], y)) for i, y in enumerate(m.aisles)]
     m.tools = {n: FakeFork(w, b, m.slots) if b.kind == "rs6" else FakeLift(w, b) for n, b in m.robots.items()}
@@ -226,6 +228,8 @@ def world(seed, p40, battery=100.0, fill=0.25):
     m.initial = {f"T{i:04d}": s for i, s in enumerate(rng.sample(names, round(len(names) * fill)))}
     w.at = {t: w.spot(m.slots[s].pos) for t, s in m.initial.items()}
     m.created, m.hidden, m.log = [], [], lambda text: None
+    m.contents = Contents(SimpleNamespace(stage=MagicMock()))
+    m.contents.show = lambda tote, left: m.contents.left.update({tote: left})        # 화면 없이 개수만 센다
     for s in m.stations:
         s.bots = [b for b in m.robots.values() if b.kind == "p40"]
     m.env = SimpleNamespace(stage=MagicMock(), pose=lambda b: SimpleNamespace(

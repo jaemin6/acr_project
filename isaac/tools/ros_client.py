@@ -94,7 +94,7 @@ def check(c, wait):
     say("상태 받기", all(t in c.got for t in need), f"안 온 것 {[t for t in need if t not in c.got]}")
     n = [t for t in c.times["/P40_01/odom"] if t > time.time() - 4]
     say("위치 주기", len(n) > 20, f"1초에 {len(n) / 4:.0f}번")
-    say("암 관절", len(c.got["/PPS_1/joint_states"].position) == 9, f"{[round(q, 2) for q in c.got['/PPS_1/joint_states'].position]}")
+    say("암 관절", len(c.got["/PPS_1/joint_states"].position) == 7, f"{[round(q, 2) for q in c.got['/PPS_1/joint_states'].position]}")
     before = c.status()["count"]["orders"]
     c.order()
     say("주문", c.wait(8, lambda: c.status()["count"]["orders"] > before), f"주문 {before} -> {c.status()['count']['orders']}")

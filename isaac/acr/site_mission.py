@@ -24,7 +24,9 @@ class SiteMission(Mission):
 
     def __init__(self, env, robots, cfg):
         from .arm_cell import make_cells
-        self.cells = make_cells(env, cfg, self.log)
+        from .items import Contents
+        self.contents = Contents(env)
+        self.cells = make_cells(env, cfg, self.log, self.contents)
         super().__init__(env, robots, cfg)
 
     def step(self, dt):
@@ -40,6 +42,7 @@ class SiteMission(Mission):
         self.loaded, self.sent = {}, {}                      # sent: 밖에서 보내라고 한 P40 -> QR
         self.freed, self.since, self.tried = {}, {}, {}     # 통로가 빈 시각, P40 이 기다리기 시작한 시각, 마지막으로 길을 물은 시각
         self.shelf = {}                                  # RS6 -> 로봇 선반에 잠깐 실은 토트
+        self.contents.reset()
         for cell in self.cells.values():
             cell.reset()
         super().start()
@@ -303,15 +306,18 @@ class SiteMission(Mission):
         yield from bot.face(self.straight(bot, 0.0))
         self.state[name] = "작업대"
         self.log(f"{job.dst.name}: {self.label(job.tote)} 작업 시작")
-        cell = self.cells.get(job.dst.name)
+        cell, want = self.cells.get(job.dst.name), self.rng.randint(*self.flow["pick_items"])
         if cell:
-            yield from cell.take_from(job.tote)          # 암이 물건을 꺼내 들 때까지
+            yield from cell.take_from(job.tote, want)    # 암이 물건을 꺼내 들 때까지
         t0 = self.t
         while not cell and self.t - t0 < self.flow["work_sec"]:
             yield
+        if not cell:
+            self.contents.take(job.tote, want)
         self.add("picked")
-        if self.rng.random() >= self.flow["return_ratio"]:
-            yield from self.p40_ship(bot, lift, job)
+        empty, out = not self.contents.items(job.tote), self.rng.random() >= self.flow["return_ratio"]
+        if empty or out:
+            yield from self.p40_ship(bot, lift, job, "empty" if empty else "outbound")
             return
         self.busy.discard(job.tote)
         while not self.take_in(job.tote, job.dst, lambda: self.add("returned")):
@@ -320,11 +326,11 @@ class SiteMission(Mission):
         self.log(f"{job.dst.name}: {self.label(job.tote)} 작업 완료, {self.label(back.dst)} 로")
         yield from self.p40_store(bot, lift, back, job.dst)
 
-    def p40_ship(self, bot, lift, job):
-        """작업이 끝난 토트를 통로에 들르지 않고 바로 출고 레일에 내려놓는다. job.dst 는 비워 줄 작업대"""
+    def p40_ship(self, bot, lift, job, kind):
+        """작업이 끝난 토트를 통로에 들르지 않고 바로 출고 레일(outbound)이나 공토트 레일(empty)에 내려놓는다. job.dst 는 비워 줄 작업대"""
         pps = job.dst
-        self.log(f"{pps.name}: {self.label(job.tote)} 작업 완료, 출고로")
-        while (out := next((s for s in self.stations if s.kind == "outbound" and s.free), None)) is None:
+        self.log(f"{pps.name}: {self.label(job.tote)} 작업 완료, {'비어서 공토트 레일로' if kind == 'empty' else '출고로'}")
+        while (out := next((s for s in self.stations if s.kind == kind and s.free), None)) is None:
             self.state[bot.name] = "출고 기다림"
             yield
         out.reserved = True

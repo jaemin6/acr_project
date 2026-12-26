@@ -10,7 +10,8 @@ totes:
 
 flow:
   orders_ahead: 3            # P40 이 놀지 않게 PPS 3곳 분량보다 3개 더 미리 꺼내 둔다
-  return_ratio: 0.5          # 작업한 토트의 절반은 랙으로, 나머지는 출고 레일로 간다
+  return_ratio: 0.5          # 작업한 토트의 절반은 랙으로, 나머지는 출고 레일로 간다. 빈 토트는 공토트 레일로 간다
+  pick_items: [1, 3]         # 주문 하나에 꺼내는 물건 수
 
 types:
   p40:

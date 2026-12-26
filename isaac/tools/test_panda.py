@@ -6,8 +6,10 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from acr.items import KINDS, layout
-from acr.panda import HIGH, LOW, READY, chain, down, solve
+from acr.items import CELLS, FLOOR, KINDS, layout
+from acr.panda import HIGH, LOW, READY, TOOL, chain, down, solve
+CLEAR = 0.03           # acr/arm.py 의 값
+SPOTS = [(x, y) for y in (-0.06, 0.06) for x in (-0.13, 0.0, 0.13)]      # acr/arm_cell.py 의 값
 from acr.site import ARM_BASE, LOW_Z, PACK, PACK_H, PACK_Z
 
 bad = 0
@@ -38,14 +40,15 @@ def reach(points):
 
 
 _, tip, _ = chain(READY)
-check("기준 자세의 손끝", np.allclose(tip, (0.307, 0, 0.487), atol=2e-3), f"{tip.round(3)}")
+check("기준 자세의 컵 끝", np.allclose(tip, (0.307, 0, 0.487 + 0.1034 - TOOL), atol=2e-3), f"{tip.round(3)}")
 base = np.array(ARM_BASE)
-z = LOW_Z + 0.03
-lost, room = reach([(x, y, h) for x in (-0.03, 0.05, 0.12) for y in (-0.09, 0, 0.09) for h in (z + 0.04, z + 0.44)])
-check("토트 안에 닿음", lost == 0, f"못 닿는 곳 {lost}, 관절 여유 {math.degrees(room):.0f}도")
-lost, room = reach([(PACK[0] + x, PACK[1] + y, h) for x in (-0.13, 0, 0.13) for y in (-0.06, 0.06) for h in (PACK_Z + 0.03, PACK_Z + PACK_H + 0.15)])
+floor, rim = LOW_Z + 0.03 + FLOOR, LOW_Z + 0.03 + 0.34
+# 토트는 90도 돌아서 온다: 토트의 y 가 암에서 멀어지는 방향
+spots = [(y + dy, x + dx) for x, y in CELLS for dx in (-0.02, 0.02) for dy in (-0.025, 0.025)]
+lost, room = reach([(*p, h) for p in spots for h in (floor + 0.05, floor + 0.10, rim + 0.10 + CLEAR)])
+check("토트의 여섯 자리에 모두 닿음", lost == 0, f"못 닿는 곳 {lost}/{3 * len(spots)}, 관절 여유 {math.degrees(room):.0f}도")
+lost, room = reach([(PACK[0] + x, PACK[1] + y, h) for x, y in SPOTS for h in (PACK_Z + 0.05, PACK_Z + PACK_H + 0.10 + CLEAR)])
 check("포장 상자에 닿음", lost == 0, f"못 닿는 곳 {lost}, 관절 여유 {math.degrees(room):.0f}도")
-# 토트가 어느 쪽으로 돌아서 와도 가운데나 먼 줄에 상자가 있어야 한다
-none = [k for k in range(KINDS) for side in (1, -1) if not any(i.shape == "box" and side * i.pos[1] > -0.1 and side * i.pos[1] < 0.1 for i in layout(k))]
-check("가운데 줄에 상자가 항상 있음", not none, f"{KINDS}가지 배치 중 없는 것 {none}")
+count = [len(layout(k)) for k in range(KINDS)]
+check("토트에 든 물건 수", set(count) == set(range(1, 7)), f"{count}")
 sys.exit(bad > 0)

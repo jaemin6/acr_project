@@ -4,6 +4,7 @@ from pathlib import Path
 import omni.usd
 from pxr import Gf, Usd, UsdGeom, UsdLux, UsdPhysics
 
+from .panda import TOOL
 from .totes import add_totes
 
 PANDA = str(Path(__file__).resolve().parent.parent / "assets" / "robots" / "panda.usd")
@@ -68,6 +69,23 @@ def set_camera():
         print("카메라 위치 설정을 건너뜁니다:", ex)
 
 
+def add_suction(stage, arm):
+    """집게를 떼고 그 자리에 흡착봉을 단다. 손(panda_hand)의 +z 가 물건 쪽이다"""
+    for n in ("panda_leftfinger", "panda_rightfinger", "joints/panda_finger_joint1", "joints/panda_finger_joint2", "panda_hand/visuals", "panda_hand/collisions"):
+        stage.GetPrimAtPath(f"{arm}/{n}").SetActive(False)
+    # 이름, 반지름, 시작과 끝 (손목에서 잰 거리), 색, 부딪히는지. 고무컵은 물건에 눌리므로 부딪히지 않게 한다
+    parts = (("mount", 0.040, 0.0, 0.025, (0.25, 0.26, 0.28), True), ("ejector", 0.026, 0.025, 0.085, (0.95, 0.55, 0.05), True),
+             ("stem", 0.011, 0.085, TOOL - 0.03, (0.75, 0.76, 0.78), True), ("cup", 0.018, TOOL - 0.03, TOOL, (0.08, 0.08, 0.09), False))
+    for name, r, a, b, color, solid in parts:
+        c = UsdGeom.Cylinder.Define(stage, f"{arm}/panda_hand/{name}")
+        c.CreateRadiusAttr(r)
+        c.CreateHeightAttr(b - a)
+        c.AddTranslateOp().Set(Gf.Vec3d(0, 0, (a + b) / 2))
+        c.CreateDisplayColorAttr([Gf.Vec3f(*color)])
+        if solid:
+            UsdPhysics.CollisionAPI.Apply(c.GetPrim())
+
+
 def add_arms(stage):
     """맵에 acr:arm 이 있는 작업대마다 프랑카 암을 놓는다. {작업대 이름: 암 경로}"""
     out = {}
@@ -77,6 +95,7 @@ def add_arms(stage):
             xf = UsdGeom.Xform.Define(stage, path)
             xf.GetPrim().GetReferences().AddReference(PANDA)
             keep_awake(stage, str(xf.GetPath()))
+            add_suction(stage, path)
             xf.ClearXformOpOrder()
             xf.AddTranslateOp().Set(Gf.Vec3d(*p.GetAttribute("acr:arm").Get()))
             # 바닥 고정 관절은 월드 좌표를 쓰므로 받침대 위치로 옮긴다
