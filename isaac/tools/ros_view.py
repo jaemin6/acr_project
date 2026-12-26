@@ -26,7 +26,7 @@ from visualization_msgs.msg import Marker, MarkerArray
 CONFIGS = Path(__file__).resolve().parent.parent / "configs"
 ROBOTS = list(yaml.safe_load((CONFIGS / "site.yaml").read_text(encoding="utf-8"))["robots"])
 SIZE = {"P40": (0.64, 0.44, 0.26), "RS6": (1.8, 1.0, 1.6)}        # 화면에 그리는 상자 크기 (configs/robots.yaml 의 차체)
-BUSY, IDLE, CHARGE, RS6 = (0.15, 0.55, 0.95), (0.6, 0.6, 0.6), (0.2, 0.8, 0.35), (0.95, 0.6, 0.1)
+BUSY, IDLE, CHARGE, RS6 = (0.15, 0.55, 0.95), (0.6, 0.3, 0.8), (0.2, 0.8, 0.35), (0.95, 0.6, 0.1)
 
 
 def paint(m, rgb, a=1.0):
