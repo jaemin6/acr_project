@@ -59,6 +59,7 @@ def main():
     home = {n: r.true_pose()[:2] for n, r in p40.items()}
     last = dict(home)                      # 마지막으로 움직였다고 본 위치
     since = dict.fromkeys(p40, 0.0)        # 그때의 시각
+    asked = dict.fromkeys(p40, 0.0)        # 대기 이유를 마지막으로 적은 때
     longest = dict.fromkeys(p40, 0.0)      # 가장 오래 서 있던 시간
     nearest, stuck, errors = (math.inf, ""), [], []
     env.play()
@@ -70,11 +71,18 @@ def main():
             if math.dist(p, last[n]) > 0.05 or math.dist(p, home[n]) < 0.3 or m.state[n] in ("충전", "작업대", "일 없음"):
                 last[n], since[n] = p, m.t
             longest[n] = max(longest[n], m.t - since[n])
+            if hasattr(m, "why") and m.t - since[n] > asked[n] + 30:       # 30초마다 왜 서 있는지 적는다
+                asked[n] += 30
+                print(f"[대기 {m.t:6.1f}s] {m.t - since[n]:.0f}초째: {m.why(n)}", flush=True)
+            elif m.t - since[n] < 30:
+                asked[n] = 0
             if m.t - since[n] > args.stuck:
                 stuck.append(n)
         for a, b in combinations(pos, 2):
             nearest = min(nearest, (math.dist(pos[a], pos[b]), f"{a}-{b} {m.t:.0f}초"))
         errors = [f"{n}: {r.error}" for n, r in ctl.robots.items() if r.error]
+        # 바퀴로 잰 위치와 실제 위치가 갑자기 벌어지면 무언가에 부딪혔거나 밀린 것이다
+        errors += [f"{n}: {m.t:.0f}초 무언가에 밀림 ({r.pose_err[0] * 1000:.0f} mm)" for n, r in ctl.robots.items() if r.pose_err[0] > 0.10]
 
     print(f"[측정] 위치: {cfg['settings']['pose']}, 추정 오차 최대", {
         n: f"{r.pose_err[0] * 1000:.0f} mm {math.degrees(r.pose_err[1]):.1f}도" for n, r in ctl.robots.items()})

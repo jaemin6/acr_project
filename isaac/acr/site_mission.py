@@ -39,6 +39,7 @@ class SiteMission(Mission):
         # 4 m 를 갈 때의 평균 속도. 짧은 길에서는 가속하느라 최고 속도를 다 쓰지 못한다
         c = next(r.cfg for r in self.robots.values() if r.cfg["tool"] == "lifter")
         self.planner = Planner(points, lines, 4 / (4 / c["vmax"] + c["vmax"] / c["acc"]))
+        self.wants = {}                                      # P40 -> 가려는 QR
         self.loaded, self.sent = {}, {}                      # sent: 밖에서 보내라고 한 P40 -> QR
         self.freed, self.since, self.tried = {}, {}, {}     # 통로가 빈 시각, P40 이 기다리기 시작한 시각, 마지막으로 길을 물은 시각
         self.shelf = {}                                  # RS6 -> 로봇 선반에 잠깐 실은 토트
@@ -175,6 +176,7 @@ class SiteMission(Mission):
         """goal 까지 길을 점유하고 간다. k 는 토트를 들고 지나갈 통로. 기다리는 동안 다른 로봇이 비켜 달라면 비킨다.
         rest 는 쉬러 가는 길: 비킨 자리가 남의 길목이 아니면 거기서 쉰다"""
         name, goal = bot.name, self.node(goal)
+        self.wants[name] = goal
         self.planner.idle.add(name)
         ask = self.since[name] = self.t
         while True:
@@ -255,6 +257,43 @@ class SiteMission(Mission):
                 if stop:
                     break
                 yield
+
+    def why(self, name):
+        """P40 이 왜 기다리는지. 앞 순서인 로봇을 따라가며 맨 앞까지 적는다 (시험에서 쓴다)"""
+        p, out, seen = self.planner, [], set()
+        while name in p.plan and name not in seen:
+            seen.add(name)
+            here = tuple(round(v, 2) for v in self.robots[name].pose2d()[:2])
+            text = f"{name}{here} {self.state[name]}"
+            if not p.moving(name):
+                out.append(text + (self.why_no_road(name) if self.state[name] == "길 기다림" else ""))
+                break
+            s = p.plan[name][p.done[name]]
+            wait = [(n, i) for n, i in s.after if p.done.get(n, math.inf) <= i]
+            out.append(text + f" {s.a}->{s.b} 목적지 {p.goal(name)}" + (f", {len(wait)}대 기다림" if wait else ""))
+            if not wait:
+                break
+            n, i = max(wait, key=lambda w: p.plan[w[0]][w[1]].end)
+            out.append(f"[{n} 이 {i - p.done[n]}단계 뒤 {p.plan[n][i].a}->{p.plan[n][i].b} 를 지나야 함]")
+            name = n
+        return " <- ".join(out)
+
+    def why_no_road(self, name):
+        """길을 못 받은 까닭: 누가 없으면 길이 나는지"""
+        p, goal = self.planner, self.wants.get(name)
+        if goal is None:
+            return ""
+        soft = {n for n in p.idle if n != name and not p.moving(n)}
+
+        def road(skip):
+            return p.search(p.at(name), [goal], self.t, p.others(name, skip), p.rule[name])
+        p.refresh(self.t)
+        steps = road(soft)
+        if steps:
+            push = [f"{n}{p.at(n)} {self.state[n]}" for n in soft if any(p.clash((p.at(n),) * 2, (s.a, s.b)) for s in steps)]
+            return f" 목적지 {goal}: 비켜야 할 로봇이 못 비킴 {push}" if push else f" 목적지 {goal}: 길은 있으나 {steps[-1].start - self.t:.0f}초 걸려 미룸"
+        alone = [f"{n}{p.at(n)} {self.state[n]}" for n in p.plan if n != name and road(soft | {n})]
+        return f" 목적지 {goal}: 막는 로봇 {alone or '여러 대'}"
 
     def release_zone(self, bot):
         """토트를 들고 통로에서 완전히 나왔으면 구역을 놓는다"""
