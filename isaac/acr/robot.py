@@ -223,8 +223,8 @@ class Robot:
         """진행 방향 장애물에 따라 감속하거나 정지"""
         c = self.cfg
         clear, obj = self.front if v > 0 else self.back
-        if self.limit is not None and clear > self.limit + 0.05:
-            return v                             # 이번에 멈출 자리보다 뒤에 있는 물체
+        if self.limit is not None and clear > self.limit + 0.02:
+            return v                             # 이번에 멈출 자리보다 뒤에 있는 물체. 충전기는 멈출 자리에서 3 cm 뒤에 있다
         if v == 0 or clear > c["stop"]:
             self.blocked_t = 0.0
             self.msgs.pop("safety", None)
