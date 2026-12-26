@@ -165,6 +165,8 @@ class FakeStation:
         return self.tote is None and not self.reserved
 
     def bring(self, tote):
+        if self.kind == "inbound" and any(math.dist((b.x, b.y), self.dock[:2]) < 0.65 for b in self.bots):
+            raise RuntimeError(f"{self.name}: P40 이 서 있는데 토트가 들어옵니다")
         self.tote, self.moving, self.left = tote, 1, 10.0
 
     def step(self):
@@ -222,6 +224,8 @@ def world(seed, p40, battery=100.0, fill=0.25):
     m.initial = {f"T{i:04d}": s for i, s in enumerate(rng.sample(names, round(len(names) * fill)))}
     w.at = {t: w.spot(m.slots[s].pos) for t, s in m.initial.items()}
     m.created, m.hidden, m.log = [], [], lambda text: None
+    for s in m.stations:
+        s.bots = [b for b in m.robots.values() if b.kind == "p40"]
     m.env = SimpleNamespace(stage=MagicMock(), pose=lambda b: SimpleNamespace(
         ExtractTranslation=lambda: (m.robots[b].x, m.robots[b].y, 0.0) if b in m.robots else (0.0 if b.endswith("fork_rotate") else 0.0,) * 3))
 

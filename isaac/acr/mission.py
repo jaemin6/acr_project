@@ -22,6 +22,7 @@ from .totes import TOTES, add_tote, read_slots
 from .traffic import Traffic
 
 PATIENCE = 60.0       # P40 이 이만큼 기다리면 다른 P40 이 그 길을 새로 잡지 않는다 (초)
+DOCK_CLEAR = 0.9       # P40 이 도크에서 이만큼 떠나야 다음 토트를 들인다 (m)
 SWAP_BAYS = 2          # 교환 구역의 칸 수
 RS6_CLEAR_X = 4.2      # RS6 가 이보다 동쪽이면 교환 구역을 완전히 비운 것
 # RS6 가 옆 통로로 넘어가는 길. 통로 동쪽 끝에 선 RS6 와 충전 중인 RS6 양쪽에서 라이다 정지 거리(0.6)보다 멀다
@@ -187,7 +188,7 @@ class Mission:
         f = self.flow
         for s in self.stations:
             if s.kind == "inbound":
-                if s.free and self.t >= self.next_inbound and self.count["inbound"] < f["inbound_max"]:
+                if s.free and self.clear(s) and self.t >= self.next_inbound and self.count["inbound"] < f["inbound_max"]:
                     self.arrive(s)
                 elif s.tote and not s.moving and s.tote not in self.busy:
                     self.take_in(s.tote, s, lambda: self.add("stored"))
@@ -196,6 +197,10 @@ class Mission:
         active = self.count["orders"] - self.count["picked"]
         if self.count["orders"] < f["orders_max"] and active < len(pps) + f["orders_ahead"] and self.t >= f["orders_after"]:
             self.order()
+
+    def clear(self, station):
+        """새 토트를 들여도 되는지. P40 이 토트를 들고 아직 서 있으면 새 토트가 P40 을 밀어낸다"""
+        return all(math.dist(self.robots[n].pose2d()[:2], station.dock[:2]) > DOCK_CLEAR for n in self.home)
 
     def add(self, key):
         self.count[key] += 1
