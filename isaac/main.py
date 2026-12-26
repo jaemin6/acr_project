@@ -1,12 +1,12 @@
 """ACR 시뮬레이션 실행 파일.
 
 실행:  <Isaac Sim 폴더>/python.sh main.py     (pip 설치라면 python main.py)
-설정:  configs/robots.yaml, 도면 맵은 --config site.yaml
+설정:  configs/site.yaml (도면 맵). 옛 맵은 --config robots.yaml
 """
 import argparse
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--config", default="robots.yaml", help="configs 폴더의 설정 파일")
+parser.add_argument("--config", default="site.yaml", help="configs 폴더의 설정 파일. 옛 맵은 robots.yaml")
 parser.add_argument("--ros", action="store_true", help="ROS 2 로 상태를 내보내고 명령을 받는다 (acr/ros.py)")
 parser.add_argument("--headless", action="store_true", help="화면 없이 실행")
 args, _ = parser.parse_known_args()
