@@ -99,11 +99,36 @@ class Planner:
         if not goals:
             return None
 
+        used = {}                                 # 구간 -> 다른 로봇이 쓰는 시간들
+
+        def times(seg):
+            if seg not in used:
+                used[seg] = [(s.start, s.end) for _, _, s in busy if self.clash(seg, (s.a, s.b))]
+            return used[seg]
+
         def free(seg, t0, t1):
-            return not any(s.start < t1 and t0 < s.end and self.clash(seg, (s.a, s.b)) for _, _, s in busy)
+            return not any(a < t1 and t0 < b for a, b in times(seg))
+
+        def shut(seg):
+            """이미 서 있는 로봇이 떠날 계획이 없어 기다려도 열리지 않는 곳"""
+            return any(a <= now and b == math.inf for a, b in times(seg))
+        # 목표에서 거꾸로 거리를 구한다. 시작 위치에 닿지 않으면 시간을 들여 찾지 않는다
+        far, line = {}, [(0.0, g) for g in goals if all(b < math.inf for _, b in times((g, g)))]
+        heapq.heapify(line)
+        while line:
+            d, q = heapq.heappop(line)
+            if q in far:
+                continue
+            far[q] = d
+            if q in goals or allowed(q):
+                for p in self.near[q]:
+                    if p not in far and not shut((p, q)):
+                        heapq.heappush(line, (d + math.dist(p, q), p))
+        if start not in far:
+            return None
 
         def rest(p):
-            return min(abs(p[0] - g[0]) + abs(p[1] - g[1]) for g in goals) / SPEED / SLOT
+            return far[p] / SPEED / SLOT
         heap = [(rest(start), 0, start, "")]
         came = {(start, "", 0): None}
         while heap:
@@ -121,6 +146,8 @@ class Planner:
             for q in [p] + self.near[p]:
                 if q == p:
                     dk, turn = 1, axis
+                elif q not in far:
+                    continue
                 else:
                     if q not in goals and not allowed(q):
                         continue
@@ -147,8 +174,8 @@ class Planner:
                         t.after.add((name, i))
         self.plan[name], self.done[name] = steps, 0
 
-    def request(self, name, goal, now):
-        """goal 까지 길을 점유한다. 지금은 길이 없으면 False (나중에 다시 부른다)"""
+    def request(self, name, goal, now, latest=math.inf):
+        """goal 까지 길을 점유한다. 지금은 길이 없거나 latest 까지 못 가면 False (나중에 다시 부른다)"""
         if self.moving(name):
             return False
         self.refresh(now)
@@ -173,7 +200,7 @@ class Planner:
         else:
             self.refresh(now)
             steps = self.search(start, [goal], now, self.others(name), allowed)
-            if steps:
+            if steps and steps[-1].start <= latest:
                 self.commit(name, steps)
                 self.idle.discard(name)
                 return True
