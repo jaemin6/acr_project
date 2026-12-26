@@ -6,7 +6,7 @@ import yaml
 
 TYPE_KEYS = ("usd", "prim", "tool", "track", "wheel_r", "half_w", "front", "back",
              "vmax", "wmax", "acc", "dec", "stop", "slow")
-SETTINGS = dict(ros=False, pose="true", scan_hz=10.0, qr_hz=30.0, qr_pos_sd=0.001, qr_yaw_sd=0.2, show_lidar=True, manual_acc=2.0, manual_status=True)
+SETTINGS = dict(ros=False, pose="true", scan_hz=10.0, qr_hz=30.0, qr_pos_sd=0.001, qr_yaw_sd=0.2, wheel_sd=0.0, show_lidar=True, manual_acc=2.0, manual_status=True)
 TOTES = dict(size=[0.60, 0.40, 0.34], mass=[3.0, 30.0], fill=0.6, fill_bottom=False, seed=1)
 FLOW = dict(enabled=True, inbound_every=60.0, inbound_max=1000, orders_after=0.0, orders_max=1000,
             work_sec=5.0, return_ratio=0.5, orders_ahead=0, pick_items=[1, 3])

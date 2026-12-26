@@ -7,6 +7,7 @@ settings:
   qr_hz: 30.0            # 1초에 읽는 횟수
   qr_pos_sd: 0.001       # 위치 오차 (표준편차, m)
   qr_yaw_sd: 0.2         # 방향 오차 (표준편차, 도)
+  wheel_sd: 0.001        # 바퀴 크기가 알고 있는 값과 다른 정도 (표준편차, 비율). 로봇과 바퀴마다 다르다. 가정한 값
   show_lidar: true       # 감지점을 빨간 점으로 표시
   manual_acc: 2.0        # 수동 모드 가속 배율
   manual_status: true    # 수동 조작 중 1초마다 속도 출력

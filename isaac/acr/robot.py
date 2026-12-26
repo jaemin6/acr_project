@@ -1,5 +1,6 @@
 """로봇 한 대의 주행: 경로 추종, 정밀 이동, 수동 조작, 라이다 안전 정지."""
 import math
+import random
 
 from pxr import Gf
 
@@ -30,6 +31,8 @@ class Robot:
         self.estimated = settings["pose"] == "estimated"
         self.qr_dt, self.qr_sd = 1.0 / settings["qr_hz"], (settings["qr_pos_sd"], math.radians(settings["qr_yaw_sd"]))
         self.qr = Reader(find_qr(env.stage), *self.qr_sd, seed=name)
+        rng = random.Random(name + " 바퀴")
+        self.wheel_scale = [1 + rng.gauss(0, settings["wheel_sd"]) for _ in range(2)]     # 바퀴가 조금 크거나 작아서 생기는 엔코더 오차
         self.root = "/World/" + name
         self.base = self.root + "/base_link"
         self.lidars = env.lidars(self.base)
@@ -145,7 +148,7 @@ class Robot:
         if self.loc is None:
             self.loc = Localizer(self.cfg["track"], self.cfg["wheel_r"], self.true_pose())
         else:
-            self.loc.step(*(wrap(a - b) for a, b in zip(now, self.wheels)))
+            self.loc.step(*(wrap(a - b) * k for a, b, k in zip(now, self.wheels, self.wheel_scale)))
         self.wheels = now
 
     def auto_cmd(self):
