@@ -17,7 +17,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from acr.site import AISLE_W, LOW_Z, WEST_X, aisle_y, empty_y, inbound_y, load, outbound_y, pps_y, roads, slots
+from acr.site import AISLE_W, LOW_Z, WEST_X, aisle_y, has_east, empty_y, inbound_y, load, outbound_y, pps_y, roads, slots
 
 TOTE = (0.40, 0.60, 0.34)
 P40_W, P40_L, P40_H = 0.46, 0.66, 0.34           # 토트 밑으로 들어가는 P40. 리프트를 내린 높이
@@ -82,8 +82,11 @@ for s in low:
     if hits((x - P40_W / 2, a, 0.03), (x + P40_W / 2, b, P40_H)):
         stuck.append(s.id)
 check("P40 이 주고받는 단 밑으로 들어감", not stuck, f"{len(low)}곳 중 {len(stuck)}곳 막힘 {stuck[:3]}, 받침 높이 {LOW_Z} m")
-clear = [hits((6.0, y - AISLE_W / 2, 0), (17.0, y + AISLE_W / 2, 5)) for y in aisle_y(n)]
+clear = [hits((6.0, y - AISLE_W / 2, 0), (27.0 if has_east(k, n) else 17.0, y + AISLE_W / 2, 5)) for k, y in enumerate(aisle_y(n))]
 check("통로가 비어 있음", not any(clear), f"통로마다 {clear}")
+
+floors = [str(p.GetPath()) for p in stage.Traverse() if p.HasAPI(UsdPhysics.CollisionAPI) and "loor" in str(p.GetPath())]
+check("바닥 충돌체가 이음매 없이 한 장", floors == ["/World/Zone/Floor"], f"{len(floors)}장")
 
 # 작업대: 로봇이 서는 자리와 지나는 길에 걸리는 것이 없어야 한다
 lo, hi = [], []
@@ -106,7 +109,7 @@ lanes = hits((WEST_X[1] - 0.33, -3, 0), (WEST_X[-1], 15, 2))
 # P40 이 다니는 길마다 몸체 폭(양옆 3 cm 여유)으로 쓸고 지나가 본다
 swept = []
 lo2, hi2 = [], []
-for name in ("Pillars", "Chargers", "Stations"):
+for name in ("Pillars", "Chargers", "Stations", "Fence"):
     for p in Usd.PrimRange(stage.GetPrimAtPath(f"/World/Zone/{name}")):
         if p.HasAPI(UsdPhysics.CollisionAPI):
             box = cache.GetLocalToWorldTransform(p)
@@ -124,6 +127,20 @@ for a, b in roads(n)[1]:
     if hits((min(a[0], b[0]) - grow[0], min(a[1], b[1]) - grow[1], 0.03), (max(a[0], b[0]) + grow[0], max(a[1], b[1]) + grow[1], 0.13)):
         swept.append((a, b, "바퀴"))
 check("P40 의 모든 길이 비어 있음", not swept, f"길 {len(roads(n)[1])}개 중 걸리는 곳 {len(swept)}개 {swept[:3]}")
+# 동서와 남북 길이 만나는 QR 에서는 P40 이 제자리에서 돈다. 회전 반경 안에 걸리는 것이 없어야 한다
+TURN_R = 0.40                                    # 회전 반경 0.39
+ways = {}
+for a, b in roads(n)[1]:
+    for q in (a, b):
+        ways.setdefault(q, set()).add("x" if a[1] == b[1] else "y")
+low_ = (lo[:, 2] < P40_H) & (hi[:, 2] > 0.03)
+caught = []
+for q in (q for q, w in ways.items() if len(w) == 2):
+    far = np.maximum(np.maximum(lo[:, :2] - q, np.array(q) - hi[:, :2]), 0)
+    d = np.hypot(far[:, 0], far[:, 1])[low_].min()
+    if d < TURN_R:
+        caught.append((q, round(float(d), 3)))
+check("P40 이 도는 자리마다 회전할 틈이 있음", not caught, f"{sum(len(w) == 2 for w in ways.values())}곳 중 걸리는 곳 {len(caught)}개 {caught[:20]}")
 check("동쪽 길이 비어 있음", not lanes, f"걸리는 물체 {lanes}개")
 sys.stdout.flush()
 if "app" in globals():

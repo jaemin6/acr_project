@@ -9,7 +9,7 @@ import math
 from .mission import Job, Mission
 from .planner import Planner
 from .lifter import RAISE
-from .site import (LOW_ROW, AISLE_W, P40_CHARGERS, P40_HOME, POSTS_X, RS6_CLEAR_X, RS6_EDGE_X, RS6_MIN_X, RS6_ROAD_X, RS6_STOP_X,
+from .site import (LOW_ROW, AISLE_W, P40_CHARGERS, p40_home, POSTS_X, RS6_CLEAR_X, RS6_EDGE_X, RS6_MIN_X, RS6_ROAD_X, RS6_STOP_X,
                    WEST_X, in_aisle, roads, under_rack)
 
 RETRY = 0.5           # 길을 받지 못했을 때 다시 묻는 간격 (초)
@@ -50,7 +50,7 @@ class SiteMission(Mission):
         docks = {self.node(s.dock) for s in self.stations} | {p for c in P40_CHARGERS for p in c}
         self.planner.keep_out = docks | {p for p in points if self.in_aisle(p) or p[0] < POSTS_X[1] and p[0] > POSTS_X[0]
                                          and any(abs(abs(p[1] - y) - low) < 0.01 for y in self.aisles)}
-        spots = list(P40_HOME)
+        spots = p40_home(len(self.aisles))
         for n in self.home:
             self.planner.add(n, self.node(self.home[n]))
             self.set_loaded(n, False)

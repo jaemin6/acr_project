@@ -11,8 +11,10 @@ import json
 import math
 import sys
 import time
+from pathlib import Path
 
 import rclpy
+import yaml
 from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import Odometry
 from rclpy.executors import SingleThreadedExecutor
@@ -20,7 +22,7 @@ from sensor_msgs.msg import BatteryState, JointState
 from std_msgs.msg import String
 from tf2_msgs.msg import TFMessage
 
-ROBOTS = [f"P40_{i:02d}" for i in range(1, 7)] + [f"RS6_{i:02d}" for i in range(1, 5)]
+ROBOTS = list(yaml.safe_load((Path(__file__).resolve().parent.parent / "configs" / "site.yaml").read_text(encoding="utf-8"))["robots"])
 NEAR = 0.1        # 목표에서 이 안에 서면 도착 (m). 로봇은 가장 가까운 QR 에 서므로 목표는 QR 근처로 준다
 
 

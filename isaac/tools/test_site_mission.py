@@ -25,7 +25,7 @@ from acr.items import Contents
 from acr.robot import wrap
 from acr.site_mission import SiteMission
 
-DT, N = 0.1, 4
+DT, N = 0.1, site.load()["aisles"]
 RATIO, AHEAD = 0.5, 3      # 랙으로 돌아가는 비율, 미리 꺼내 둘 주문 수
 STUCK = 300.0         # RS6 가 먼저라 P40 은 RS6 의 일이 끝날 때까지 기다릴 수 있다. 이보다 오래 멈추면 막힌 것으로 본다 (초)
 SPEED = {"p40": (3.0, 3.0, 2.5), "rs6": (1.8, 1.2, 0.6)}          # 속도, 가속, 회전
@@ -215,14 +215,14 @@ def world(seed, p40, battery=100.0, fill=0.25):
     m.cfg = {"totes": dict(seed=seed, mass=[3, 30]), "flow": m.flow,
              "battery": dict(enabled=True, start=battery, drain_move=0.05, drain_idle=0.01, charge=0.5, idle_low=60.0, idle_time=300.0,
                              idle_max=1, urgent_low=30.0, urgent_full=50.0, stop_low=25.0)}
-    m.robots = {f"P40_{i + 1:02d}": Bot(f"P40_{i + 1:02d}", "p40", *site.P40_HOME[i], 0.0, rng) for i in range(p40)}
+    m.robots = {f"P40_{i + 1:02d}": Bot(f"P40_{i + 1:02d}", "p40", *site.p40_home(N)[i], 0.0, rng) for i in range(p40)}
     m.robots |= {f"RS6_{k + 1:02d}": Bot(f"RS6_{k + 1:02d}", "rs6", site.RS6_STOP_X, y, math.pi, rng) for k, y in enumerate(m.aisles)}
     m.stations = [FakeStation(w, f"PPS_{i + 1}", "pps", y) for i, y in enumerate(site.pps_y(N))]
     m.stations += [FakeStation(w, f"IN_{i + 1}", "inbound", y) for i, y in enumerate(site.inbound_y(N))]
     m.stations += [FakeStation(w, f"OUT_{i + 1}", "outbound", y) for i, y in enumerate(site.outbound_y(N))]
     m.stations += [FakeStation(w, f"EMPTY_{i + 1}", "empty", y) for i, y in enumerate(site.empty_y(N))]
     m.chargers = [Charger(f"P40_{i + 1}", "p40", f, d) for i, (f, d) in enumerate(site.P40_CHARGERS)]
-    m.chargers += [Charger(f"RS6_{i + 1}", "rs6", (site.RS6_CHARGER_X[0], y), (site.RS6_CHARGER_X[1], y)) for i, y in enumerate(m.aisles)]
+    m.chargers += [Charger(f"RS6_{i + 1}", "rs6", f, d) for i, (f, d) in enumerate(site.rs6_chargers(N))]
     m.tools = {n: FakeFork(w, b, m.slots) if b.kind == "rs6" else FakeLift(w, b) for n, b in m.robots.items()}
     names = [i for i, s in m.slots.items() if s.level > 1]
     m.initial = {f"T{i:04d}": s for i, s in enumerate(rng.sample(names, round(len(names) * fill)))}

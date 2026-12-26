@@ -2,6 +2,7 @@
 
 지금은 바닥, QR, 그리드 선, 기둥, 랙, 작업대, 충전소가 있다.
 """
+import math
 import sys
 from pathlib import Path
 
@@ -9,17 +10,22 @@ from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade, Vt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from acr.qr import QR
-from acr.site import (ARM_BASE, ARM_PPS, PACK, PACK_H, PACK_SIZE, PACK_Z, BOXES_D, BOXES_X, EAST_DX, EAST_X, FRAME_W, FRAME_X, LOW_ROW, LOW_Z, PILLARS, PILLAR_SIZE,
-                      P40_CHARGERS, POST, POSTS_X, RACK_D, RACK_H, RS6_CHARGER_X, STORE_Z, WEST_X, aisle_y, bay_slots, empty_y, floor, inbound_y, load, outbound_y,
-                      pps_y, rack_rows)
+from acr.site import (ARM_BASE, BAYS, BORDER_X, PACK, PACK_H, PACK_SIZE, PACK_Z, BOXES_D, BOXES_X, EAST_DX, EAST_X, FRAME_W, FRAME_X, LOW_ROW, LOW_Z, pillars, pps_side,
+                      P40_CHARGERS, POST, POSTS_X, RACK_D, RACK_H, STORE_Z, WEST_X, aisle_y, bay_slots, empty_y, floor, inbound_y, load, outbound_y,
+                      outline, pps_y, rack_rows, layout, rs6_chargers, zone)
 
 QR_SIZE, LINE = 0.072, 0.012
-MARGIN_W, MARGIN_E, MARGIN_Y = 4.0, 3.5, 3.0      # QR 바깥쪽 바닥. 작업대와 충전소 자리 (임시)
-WALL_H, WALL_T = 5.5, 0.2
+OUTSIDE = 6.0          # 존 밖에 더 그리는 바닥
+FENCE_H, FENCE_GAP = 2.2, 1.5       # 펜스 높이와 기둥 사이의 거리
+MESH, WIRE = 0.07, 0.007            # 그물코 한 변과 철사 굵기
+RAIL_GAP = 0.42                                   # 펜스에서 레일이 지나가는 자리의 절반 폭
 BELT_L = 2.4                                      # 입고 컨베이어 길이 (임시)
 SHELF_T = 0.03                                    # 선반 두께 (임시)
 RAIL_IN, RAIL_OUT, RAIL_T = 0.17, 0.24, 0.01      # 주고받는 단의 레일: 토트 중심에서 안쪽, 바깥쪽 거리, 두께
 LEG_Z0 = 0.14                    # 랙 다리 충돌체가 시작하는 높이
+
+
+PILLAR_H = 1.5         # 건물 기둥은 천장까지 있지만, 안이 보이게 여기까지만 그린다
 
 
 def build(stage, aisles):
@@ -30,9 +36,9 @@ def build(stage, aisles):
     scene = UsdPhysics.Scene.Define(stage, "/World/PhysicsScene")
     scene.CreateGravityDirectionAttr(Gf.Vec3f(0, 0, -1))
     scene.CreateGravityMagnitudeAttr(9.81)
-    zone = UsdGeom.Xform.Define(stage, "/World/Zone").GetPrim()
-    zone.CreateAttribute("acr:aisles", Sdf.ValueTypeNames.FloatArray).Set(aisle_y(aisles))
-    zone.CreateAttribute("acr:site", Sdf.ValueTypeNames.Bool).Set(True)
+    top = UsdGeom.Xform.Define(stage, "/World/Zone").GetPrim()
+    top.CreateAttribute("acr:aisles", Sdf.ValueTypeNames.FloatArray).Set(aisle_y(aisles))
+    top.CreateAttribute("acr:site", Sdf.ValueTypeNames.Bool).Set(True)
     grip = UsdShade.Material.Define(stage, "/World/Materials/grip")
     api = UsdPhysics.MaterialAPI.Apply(grip.GetPrim())
     api.CreateStaticFrictionAttr(0.9)
@@ -48,17 +54,36 @@ def build(stage, aisles):
             UsdPhysics.CollisionAPI.Apply(c.GetPrim())
             UsdShade.MaterialBindingAPI.Apply(c.GetPrim()).Bind(grip, materialPurpose="physics")
 
-    # 바닥과 벽
-    ys = aisle_y(aisles)
-    x0, x1 = WEST_X[0] - MARGIN_W, EAST_X + EAST_DX[-1] + MARGIN_E
-    y0, y1 = ys[0] - MARGIN_Y, ys[-1] + MARGIN_Y
-    cx, cy, w, d = (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0
-    box("/World/Zone/Floor", (w, d, 0.1), (cx, cy, -0.05), (0.62, 0.62, 0.64))
-    for n, size, pos in (("N", (w + 2 * WALL_T, WALL_T), (cx, y1 + WALL_T / 2)), ("S", (w + 2 * WALL_T, WALL_T), (cx, y0 - WALL_T / 2)),
-                         ("E", (WALL_T, d), (x1 + WALL_T / 2, cy)), ("W", (WALL_T, d), (x0 - WALL_T / 2, cy))):
-        box(f"/World/Zone/Wall_{n}", (*size, WALL_H), (*pos, WALL_H / 2), (0.75, 0.75, 0.78))
-    for k, (x, y) in enumerate(p for p in PILLARS if y0 < p[1] < y1):
-        box(f"/World/Zone/Pillars/p_{k}", (*PILLAR_SIZE, WALL_H), (x, y, WALL_H / 2), (0.70, 0.70, 0.72))
+    # 바닥과 펜스
+    xs, ys, cells = zone(aisles)
+    w, d = xs[-1] - xs[0], ys[-1] - ys[0]
+    # 존 밖의 바닥. 건물 벽은 멀리 있어 그리지 않고, 존은 간이 펜스로만 둘러싼다
+    gx, gy = [xs[0] - OUTSIDE - 3] + xs + [xs[-1] + OUTSIDE], [ys[0] - OUTSIDE] + ys + [ys[-1] + OUTSIDE]
+    # 바닥 충돌체는 한 장이다. 나누면 바퀴가 이음매에 걸려 로봇이 비뚤어진다. 존 밖의 색만 얇게 덮는다
+    box("/World/Zone/Floor", (gx[-1] - gx[0], gy[-1] - gy[0], 0.1), ((gx[0] + gx[-1]) / 2, (gy[0] + gy[-1]) / 2, -0.05), (0.62, 0.62, 0.64))
+    for j in range(len(gy) - 1):                     # 가로로 이어진 칸은 한 장으로 깐다
+        i = 0
+        while i < len(gx) - 1:
+            zone_in, a = (i - 1, j - 1) in cells, i
+            while i < len(gx) - 1 and ((i - 1, j - 1) in cells) == zone_in:
+                i += 1
+            if not zone_in:
+                box(f"/World/Zone/Outside/floor_{j}_{a}", (gx[i] - gx[a], gy[j + 1] - gy[j], 0.002), ((gx[a] + gx[i]) / 2, (gy[j] + gy[j + 1]) / 2, 0.001),
+                    (0.42, 0.50, 0.60), collide=False)
+    panels = []                                      # 그물 한 장마다 (x, y, 길이, 남북 방향인지)
+    for k, (a, b) in enumerate(outline(aisles)):
+        if a[0] == b[0] == BORDER_X:                 # 서쪽은 PPS 와 레일 자리를 비운다
+            gaps = [(y, FRAME_W / 2) for y in pps_y(aisles)] + [(y, RAIL_GAP) for y in inbound_y(aisles) + outbound_y(aisles) + empty_y(aisles)]
+            edges = [a[1]] + [v for c, h in sorted(gaps) for v in (c - h, c + h)] + [b[1]]
+            for m, (p, q) in enumerate(zip(edges[::2], edges[1::2])):
+                if q - p > 0.15:
+                    fence(stage, box, panels, f"W{m}", (BORDER_X, p), (BORDER_X, q))
+        else:
+            fence(stage, box, panels, f"side{k}", a, b)
+    nets(stage, panels)
+    for k, (x, y, pw, pd) in enumerate(pillars(aisles)):
+        box(f"/World/Zone/Pillars/p_{k}", (pw, pd, PILLAR_H), (x, y, PILLAR_H / 2), (0.70, 0.70, 0.72))
+        box(f"/World/Zone/Pillars/band_{k}", (pw + 0.02, pd + 0.02, 0.15), (x, y, 0.60), (0.95, 0.75, 0.10), collide=False)
 
     racks(stage, box, aisles)
     stations(stage, box, aisles)
@@ -85,7 +110,7 @@ def build(stage, aisles):
     inst.CreatePositionsAttr(Vt.Vec3fArray([Gf.Vec3f(x, y, 0.005) for x, y in points]))
     inst.CreateProtoIndicesAttr(Vt.IntArray([0] * len(points)))
     inst.CreateIdsAttr(Vt.Int64Array(list(range(1, len(points) + 1))))
-    print(f"도면 맵: 통로 {aisles}개, 바닥 {w:.1f} x {d:.1f} m, QR {len(points)}개, 선 {len(lines)}개")
+    print(f"도면 맵: 통로 {aisles}개, 존 {w:.1f} x {d:.1f} m, 펜스 {len(panels)}장, QR {len(points)}개, 선 {len(lines)}개")
     return points, lines
 
 
@@ -94,12 +119,12 @@ def racks(stage, box, aisles):
     root, blue, grey, orange = "/World/Zone/Racks", (0.16, 0.22, 0.45), (0.80, 0.81, 0.84), (1.0, 0.45, 0.05)
     inst = UsdGeom.PointInstancer.Define(stage, root)
     kinds = {}
-    for b in range(len(POSTS_X) - 1):
-        kinds.setdefault(round(POSTS_X[b + 1] - POSTS_X[b], 3), b)
-    for w, b in kinds.items():
-        p = f"{root}/Prototypes/bay_{round(w * 1000)}"
+    for b, (left, right) in enumerate(BAYS):
+        kinds.setdefault((round(right - left, 3), bool(bay_slots(b, True))), b)
+    for (w, low), b in kinds.items():
+        p = f"{root}/Prototypes/bay_{round(w * 1000)}{'' if low else '_store'}"
         UsdGeom.Xform.Define(stage, p)
-        mid = (POSTS_X[b] + POSTS_X[b + 1]) / 2
+        mid = sum(BAYS[b]) / 2
         for k, z in enumerate(STORE_Z):
             box(f"{p}/shelf_{k}", (w - POST, RACK_D, SHELF_T), (0, RACK_D / 2, z - SHELF_T / 2), grey)
         for k, x in enumerate(x - mid for x in bay_slots(b, True)):
@@ -115,12 +140,13 @@ def racks(stage, box, aisles):
         # 차체(높이 0.23)와 라이다(0.17)에는 그대로 걸린다
         box(f"{post}/foot_{k}", (POST, POST, LEG_Z0), (0, y, LEG_Z0 / 2), blue, collide=False)
         box(f"{post}/leg_{k}", (POST, POST, RACK_H - LEG_Z0), (0, y, (RACK_H + LEG_Z0) / 2), blue)
-    names = [f"bay_{round(w * 1000)}" for w in kinds] + ["post"]
+    names = [f"bay_{round(w * 1000)}{'' if low else '_store'}" for w, low in kinds] + ["post"]
     where = []                                       # (원본 번호, x, y, 방향)
-    for y, d in rack_rows(aisles):
-        for b in range(len(POSTS_X) - 1):
-            where.append((list(kinds).index(round(POSTS_X[b + 1] - POSTS_X[b], 3)), (POSTS_X[b] + POSTS_X[b + 1]) / 2, y, d))
-        where += [(len(names) - 1, x, y, d) for x in POSTS_X]
+    for (y, d), bays in zip(rack_rows(aisles), layout(aisles)):
+        for b in bays:
+            left, right = BAYS[b]
+            where.append((list(kinds).index((round(right - left, 3), bool(bay_slots(b, True)))), (left + right) / 2, y, d))
+        where += [(len(names) - 1, x, y, d) for x in sorted({x for b in bays for x in BAYS[b]})]
     inst.CreatePrototypesRel().SetTargets([Sdf.Path(f"{root}/Prototypes/{n}") for n in names])
     inst.CreateProtoIndicesAttr(Vt.IntArray([w[0] for w in where]))
     inst.CreatePositionsAttr(Vt.Vec3fArray([Gf.Vec3f(x, y, 0) for _, x, y, _ in where]))
@@ -150,17 +176,14 @@ def stations(stage, box, aisles):
 
     for k, y in enumerate(pps_y(aisles), 1):
         root, prim = start(f"PPS_{k}", "pps", y)
-        if k == ARM_PPS:
-            arm_cell(box, root, prim, y, dark, orange, wood)
-            continue
-        x = sum(FRAME_X) / 2
+        x = BORDER_X
         for m, side in enumerate((-1, 1)):
             box(f"{root}/post_{m}", (FRAME_X[1] - FRAME_X[0], 0.10, 2.0), (x, y + side * (FRAME_W / 2 - 0.05), 1.0), steel)
         box(root + "/beam", (0.10, FRAME_W, 0.10), (x, y, 1.95), orange)
-        box(root + "/screen", (0.03, 0.40, 0.26), (x - 0.10, y + FRAME_W / 2 - 0.25, 1.45), (0.10, 0.45, 0.80))
+        arm_cell(box, root, prim, y, pps_side(aisles)[k - 1], dark, orange, wood)
     ys = pps_y(aisles)
-    if len(ys) > 1:                                  # 처음 두 PPS 사이의 출고 박스 선반
-        root, y = "/World/Zone/BoxShelf_1", (ys[0] + ys[1]) / 2
+    for k, (a, b) in enumerate([p for p in zip(ys, ys[1:]) if p[1] - p[0] < 3], 1):       # 가까운 PPS 두 곳 사이의 출고 박스 선반
+        root, y = f"/World/Zone/BoxShelf_{k}", (a + b) / 2
         w, x = BOXES_X[1] - BOXES_X[0], sum(BOXES_X) / 2
         box(root + "/shelf", (w, BOXES_D, 0.04), (x, y, 0.60), steel)
         for m, (sx, sy) in enumerate(((1, 1), (1, -1), (-1, 1), (-1, -1))):
@@ -192,11 +215,62 @@ def stations(stage, box, aisles):
         box(root + "/gate_top", (0.12, 0.82, 0.12), (x1 - BELT_L + 0.7, y, 1.3), accent)
 
 
-def arm_cell(box, root, prim, y, dark, orange, wood):
-    """암 받침대와 포장 상자. 암은 실행할 때 받침대 위에 놓는다"""
+def fence(stage, box, panels, name, a, b):
+    """a 에서 b 까지 간이 펜스의 기둥과 테두리. 그물은 panels 에 적어 두고 nets 가 한 번에 그린다"""
+    yellow, along = (0.95, 0.75, 0.10), 0 if a[1] == b[1] else 1
+    length = b[along] - a[along]
+    n = max(1, round(length / FENCE_GAP))
+    for k in range(n + 1):
+        p = [a[i] + (b[i] - a[i]) * k / n for i in (0, 1)]
+        p[along] += 0.02 if k == 0 else -0.02 if k == n else 0
+        box(f"/World/Zone/Fence/{name}_post_{k}", (0.04, 0.04, FENCE_H), (*p, FENCE_H / 2), yellow, collide=False)
+        if k:
+            mid = [a[i] + (b[i] - a[i]) * (k - 0.5) / n for i in (0, 1)]
+            panels.append((*mid, length / n, along == 1))
+    size = [0.03, 0.03]
+    size[along] = length
+    mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    for m, z in enumerate((0.06, FENCE_H - 0.02)):
+        box(f"/World/Zone/Fence/{name}_bar_{m}", (*size, 0.03), (*mid, z), yellow, collide=False)
+    # 로봇과 라이다에게는 막힌 판으로 보인다
+    path = f"/World/Zone/Fence/{name}_solid"
+    box(path, (*size, FENCE_H), (*mid, FENCE_H / 2), yellow)
+    UsdGeom.Imageable(stage.GetPrimAtPath(path)).MakeInvisible()
+
+
+def nets(stage, panels):
+    """마름모 그물 한 장을 만들어 펜스 칸마다 복제한다. 원본은 길이 1.5 m"""
+    z0, z1, w = 0.06, FENCE_H - 0.02, FENCE_GAP
+    pts, step, t = [], MESH * math.sqrt(2), WIRE / math.sqrt(2)
+    for s in (1, -1):                                # 양쪽으로 45도 기운 철사: x = c + s * z
+        for k in range(math.floor(-(z1 + w) / step), math.ceil((z1 + w) / step) + 1):
+            c = k * step
+            lo, hi = sorted(((-w / 2 - c) * s, (w / 2 - c) * s))
+            a, b = max(z0, lo), min(z1, hi)
+            if b - a > 0.01:
+                pts += [(c + s * a - t, 0, a), (c + s * a + t, 0, a), (c + s * b + t, 0, b), (c + s * b - t, 0, b)]
+    root = "/World/Zone/FenceNet"
+    inst = UsdGeom.PointInstancer.Define(stage, root)
+    net = UsdGeom.Mesh.Define(stage, root + "/Prototypes/net")
+    net.CreatePointsAttr([Gf.Vec3f(*p) for p in pts])
+    net.CreateFaceVertexCountsAttr([4] * (len(pts) // 4))
+    net.CreateFaceVertexIndicesAttr(list(range(len(pts))))
+    net.CreateSubdivisionSchemeAttr("none")
+    net.CreateDoubleSidedAttr(True)
+    net.CreateDisplayColorAttr([Gf.Vec3f(0.85, 0.68, 0.12)])
+    inst.CreatePrototypesRel().SetTargets([net.GetPath()])
+    inst.CreateProtoIndicesAttr(Vt.IntArray([0] * len(panels)))
+    inst.CreatePositionsAttr(Vt.Vec3fArray([Gf.Vec3f(x, y, 0) for x, y, *_ in panels]))
+    inst.CreateScalesAttr(Vt.Vec3fArray([Gf.Vec3f(n / w, 1, 1) for *_, n, _ in panels]))
+    h = math.sqrt(0.5)
+    inst.CreateOrientationsAttr(Vt.QuathArray([Gf.Quath(h, 0, 0, h) if ns else Gf.Quath(1, 0, 0, 0) for *_, ns in panels]))
+
+
+def arm_cell(box, root, prim, y, side, dark, orange, wood):
+    """암 받침대와 포장 상자. 모두 존 밖에 있다. 암은 실행할 때 받침대 위에 놓는다"""
     x, dy, z = ARM_BASE
-    box(root + "/pedestal", (0.20, 0.20, z), (x, y + dy, z / 2), dark)
-    px, py, (w, d) = PACK[0], y + PACK[1], PACK_SIZE
+    box(root + "/pedestal", (0.14, 0.20, z), (x, y + dy, z / 2), dark)
+    px, py, (w, d) = PACK[0], y + side * PACK[1], PACK_SIZE
     box(root + "/pack_stand", (w - 0.04, d - 0.04, PACK_Z - 0.01), (px, py, (PACK_Z - 0.01) / 2), dark)
     box(root + "/pack_trim", (w, 0.01, 0.03), (px, py - d / 2 - 0.02, PACK_Z - 0.03), orange, collide=False)
     box(root + "/pack_bottom", (w + 0.02, d + 0.02, 0.01), (px, py, PACK_Z - 0.005), wood)
@@ -210,7 +284,7 @@ def arm_cell(box, root, prim, y, dark, orange, wood):
 def chargers(stage, box, aisles):
     """로봇이 충전하는 자리 앞에 충전기를 세운다. 몸체와 3 cm 떨어진다"""
     spots = [("P40", front, dock) for front, dock in P40_CHARGERS]
-    spots += [("RS6", (RS6_CHARGER_X[0], y), (RS6_CHARGER_X[1], y)) for y in aisle_y(aisles)]
+    spots += [("RS6", front, dock) for front, dock in rs6_chargers(aisles)]
     count = {}
     for kind, front, dock in spots:
         k = count[kind] = count.get(kind, 0) + 1

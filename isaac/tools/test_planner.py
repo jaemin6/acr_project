@@ -13,9 +13,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from acr.planner import CLEARANCE, Planner
-from acr.site import WEST_X, aisle_y, empty_y, inbound_y, outbound_y, pps_y, rack_x, roads, under_rack
+from acr.site import WEST_X, aisle_y, empty_y, inbound_y, load, outbound_y, pps_y, rack_x, roads, under_rack
 
-N = 4
+N = load()["aisles"]
 POINTS, LINES = roads(N)
 DOCKS = [(0.0, y) for y in pps_y(N) + inbound_y(N) + outbound_y(N) + empty_y(N)]
 LOW = [(x, round(y + d * 0.955, 3)) for y in aisle_y(N) for d in (-1, 1) for x in rack_x()[:8]

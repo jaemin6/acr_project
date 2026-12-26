@@ -6,10 +6,11 @@ settings:
   map: assets/env/site_map.usd
 
 totes:
-  fill: 0.25                 # 보관 자리 2944곳 중 약 740개. 더 채우면 느려진다
+  fill: 0.2                  # 보관 자리 4416곳 중 약 880개. 더 채우면 느려진다
 
 flow:
-  orders_ahead: 3            # P40 이 놀지 않게 PPS 3곳 분량보다 3개 더 미리 꺼내 둔다
+  inbound_every: 20.0        # 입고 간격 (초)
+  orders_ahead: 3            # P40 이 놀지 않게 PPS 수보다 3개 더 미리 꺼내 둔다
   return_ratio: 0.5          # 작업한 토트의 절반은 랙으로, 나머지는 출고 레일로 간다. 빈 토트는 공토트 레일로 간다
   pick_items: [1, 3]         # 주문 하나에 꺼내는 물건 수
 
@@ -25,15 +26,19 @@ types:
     acc: 1.2
     slow: 2.2
 
-# P40 은 랙 밑(acr/site.py 의 P40_HOME), RS6 는 통로마다 한 대씩 서쪽을 보고 시작한다
+# 통로 6개 기준. P40 은 랙 밑(acr/site.py 의 p40_home), RS6 는 통로마다 한 대씩 서쪽을 보고 시작한다
 robots:
   P40_01: {type: p40, start: [9.772, 1.56, 0]}
   P40_02: {type: p40, start: [9.772, 5.38, 0]}
   P40_03: {type: p40, start: [9.772, 9.2, 0]}
-  P40_04: {type: p40, start: [11.642, 1.56, 0]}
-  P40_05: {type: p40, start: [11.642, 5.38, 0]}
-  P40_06: {type: p40, start: [11.642, 9.2, 0]}
-  RS6_01: {type: rs6, start: [14.5, 0, 180]}
+  P40_04: {type: p40, start: [9.772, 13.02, 0]}
+  P40_05: {type: p40, start: [9.772, 16.84, 0]}
+  P40_06: {type: p40, start: [11.642, 1.56, 0]}
+  P40_07: {type: p40, start: [11.642, 5.38, 0]}
+  P40_08: {type: p40, start: [11.642, 9.2, 0]}
+  RS6_01: {type: rs6, start: [14.5, 0.0, 180]}
   RS6_02: {type: rs6, start: [14.5, 3.82, 180]}
   RS6_03: {type: rs6, start: [14.5, 7.64, 180]}
   RS6_04: {type: rs6, start: [14.5, 11.46, 180]}
+  RS6_05: {type: rs6, start: [14.5, 15.28, 180]}
+  RS6_06: {type: rs6, start: [14.5, 19.1, 180]}
