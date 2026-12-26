@@ -42,7 +42,7 @@ class Robot:
 
     def reset(self):
         self.v = self.w = 0.0
-        self.front, self.back = (INF, ""), (INF, "")   # (여유 거리, 물체 경로)
+        self.near = {m: [(INF, ""), (INF, "")] for m in (SIDE_MARGIN, ROAD_MARGIN)}   # 옆 여유 -> 앞뒤의 (여유 거리, 물체 경로)
         self.next_scan = self.next_qr = 0.0
         self.hits = []
         self.blocked_t = self.stuck_t = 0.0
@@ -90,11 +90,19 @@ class Robot:
                 return None
         return None
 
+    @property
+    def front(self):
+        return self.near[SIDE_MARGIN if self.limit is None else ROAD_MARGIN][0]
+
+    @property
+    def back(self):
+        return self.near[SIDE_MARGIN if self.limit is None else ROAD_MARGIN][1]
+
     def scan(self):
         c = self.cfg
         inv = self.env.pose(self.base).GetInverse()
-        front, back, pts = (INF, ""), (INF, ""), []
-        side = c["half_w"] + (SIDE_MARGIN if self.limit is None else ROAD_MARGIN)
+        # 길 여유는 움직이기 시작할 때 정해지므로 두 여유를 모두 재 둔다
+        near, pts = {m: [(INF, ""), (INF, "")] for m in (SIDE_MARGIN, ROAD_MARGIN)}, []
         for L in self.lidars:
             m = self.env.pose(L["path"])
             o = m.ExtractTranslation()
@@ -109,12 +117,13 @@ class Robot:
                 p = o + d * h[0]
                 pts.append(p)
                 r = inv.Transform(p)
-                if abs(r[1]) <= side:
-                    if r[0] > c["front"]:
-                        front = min(front, (r[0] - c["front"], h[1]))
-                    elif r[0] < -c["back"]:
-                        back = min(back, (-r[0] - c["back"], h[1]))
-        self.front, self.back, self.hits = front, back, pts
+                for margin, ends in near.items():
+                    if abs(r[1]) <= c["half_w"] + margin:
+                        if r[0] > c["front"]:
+                            ends[0] = min(ends[0], (r[0] - c["front"], h[1]))
+                        elif r[0] < -c["back"]:
+                            ends[1] = min(ends[1], (-r[0] - c["back"], h[1]))
+        self.near, self.hits = near, pts
 
     # --- 속도 명령
     def pose2d(self):
