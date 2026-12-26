@@ -16,8 +16,10 @@ from pathlib import Path
 import rclpy
 import yaml
 from geometry_msgs.msg import PoseStamped
-from nav_msgs.msg import Odometry
+from nav_msgs.msg import OccupancyGrid, Odometry
+from nav_msgs.msg import Path as Route
 from rclpy.executors import SingleThreadedExecutor
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import BatteryState, JointState
 from std_msgs.msg import String
 from tf2_msgs.msg import TFMessage
@@ -35,18 +37,21 @@ class Client:
         self.sub(String, "/acr/status")
         self.sub(TFMessage, "/tf")
         self.sub(JointState, "/PPS_1/joint_states")
+        self.sub(OccupancyGrid, "/map", QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         for r in ROBOTS:
             self.sub(Odometry, f"/{r}/odom")
             self.sub(BatteryState, f"/{r}/battery")
             self.sub(String, f"/{r}/state")
+            if r.startswith("P40"):
+                self.sub(Route, f"/{r}/plan")
         self.order_pub = self.node.create_publisher(String, "/acr/order", 10)
         self.goal_pub = {r: self.node.create_publisher(PoseStamped, f"/{r}/goal_pose", 10) for r in ROBOTS if r.startswith("P40")}
 
-    def sub(self, kind, topic):
+    def sub(self, kind, topic, qos=10):
         def keep(msg):
             self.got[topic] = msg
             self.times.setdefault(topic, []).append(time.time())
-        self.node.create_subscription(kind, topic, keep, 10)
+        self.node.create_subscription(kind, topic, keep, qos)
 
     def wait(self, sec, until=lambda: False):
         end = time.time() + sec
@@ -92,11 +97,12 @@ def check(c, wait):
         return 1
     c.wait(5)
     c.show()
-    need = ["/tf", "/PPS_1/joint_states"] + [f"/{r}/{t}" for r in ROBOTS for t in ("odom", "state")]
+    need = ["/tf", "/map", "/PPS_1/joint_states"] + [f"/{r}/{t}" for r in ROBOTS for t in ("odom", "state")] + [f"/{r}/plan" for r in c.goal_pub]
     say("상태 받기", all(t in c.got for t in need), f"안 온 것 {[t for t in need if t not in c.got]}")
     n = [t for t in c.times["/P40_01/odom"] if t > time.time() - 4]
     say("위치 주기", len(n) > 20, f"1초에 {len(n) / 4:.0f}번")
     say("암 관절", len(c.got["/PPS_1/joint_states"].position) == 7, f"{[round(q, 2) for q in c.got['/PPS_1/joint_states'].position]}")
+    say("맵", c.got["/map"].info.width > 0, f"{c.got['/map'].info.width}x{c.got['/map'].info.height}칸")
     before = c.status()["count"]["orders"]
     c.order()
     say("주문", c.wait(8, lambda: c.status()["count"]["orders"] > before), f"주문 {before} -> {c.status()['count']['orders']}")
@@ -104,6 +110,11 @@ def check(c, wait):
     r = next((r for r in ROBOTS if r.startswith("P40") and c.got[f"/{r}/state"].data == "일 없음"), "P40_06")
     c.goto(r, 4.2, 3.8)
     t = time.time()
+
+    def planned():
+        p = c.got[f"/{r}/plan"].poses
+        return bool(p) and math.dist((p[-1].pose.position.x, p[-1].pose.position.y), (4.2, 3.8)) < NEAR
+    say("점유한 길이 목적지까지 이어짐", c.wait(150, planned), f"점 {len(c.got[f'/{r}/plan'].poses)}개")
     say(f"{r} 를 (4.2, 3.8) 로 보내기", c.wait(150, lambda: math.dist(c.pos(r), (4.2, 3.8)) < NEAR), f"{time.time() - t:.0f}초, ({c.pos(r)[0]:.2f}, {c.pos(r)[1]:.2f})")
     c.show()
     return int(bad > 0)
