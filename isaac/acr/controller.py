@@ -6,6 +6,7 @@ import carb.input
 import omni.appwindow
 
 from .mission import Mission
+from .site_mission import SiteMission
 from .robot import Robot, clamp, wrap
 
 
@@ -24,7 +25,8 @@ class Controller:
         self._stat = None
         for r in self.robots.values():
             env.set_wheels(r.root, 0.0, 0.0)
-        self.mission = Mission(env, self.robots, cfg) if cfg["flow"]["enabled"] else None
+        site = env.stage.GetPrimAtPath("/World/Zone").GetAttribute("acr:site").Get()        # 도면 맵이면 True
+        self.mission = (SiteMission if site else Mission)(env, self.robots, cfg) if cfg["flow"]["enabled"] else None
         print("로봇:", ", ".join(f"{i + 1}={n}" for i, n in enumerate(self.order)))
         print("키: 1~9 로봇선택, M 자동/수동, 방향키 주행, X 정지, R 경로 재시작 (뷰포트 클릭 후)")
 
