@@ -10,7 +10,7 @@ from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade, Vt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from acr.qr import QR
-from acr.site import (ARM_BASE, BAYS, BORDER_X, PACK, PACK_H, PACK_SIZE, PACK_Z, BOXES_D, BOXES_X, EAST_DX, EAST_X, FRAME_W, FRAME_X, LOW_ROW, LOW_Z, pillars, pps_side,
+from acr.site import (rs6_codes, ARM_BASE, BAYS, BORDER_X, PACK, PACK_H, PACK_SIZE, PACK_Z, BOXES_D, BOXES_X, EAST_DX, EAST_X, FRAME_W, FRAME_X, LOW_ROW, LOW_Z, pillars, pps_side,
                       P40_CHARGERS, POST, POSTS_X, RACK_D, RACK_H, STORE_Z, WEST_X, aisle_y, bay_slots, empty_y, floor, inbound_y, load, outbound_y,
                       outline, pps_y, rack_rows, layout, rs6_chargers, zone)
 
@@ -99,6 +99,7 @@ def build(stage, aisles):
     grid.CreatePositionsAttr(Vt.Vec3fArray([Gf.Vec3f((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0.001) for a, b in lines]))
     grid.CreateScalesAttr(Vt.Vec3fArray([Gf.Vec3f(b[0] - a[0] + LINE, b[1] - a[1] + LINE, 1) for a, b in lines]))
 
+    points = points + rs6_codes(aisles)                  # RS6 만 다니는 곳. P40 의 길(그리드 선)에는 넣지 않는다
     inst = UsdGeom.PointInstancer.Define(stage, QR)
     code = QR + "/Prototypes/code"
     UsdGeom.Xform.Define(stage, code)
