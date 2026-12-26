@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from pxr import Gf, Sdf, UsdGeom, UsdPhysics, UsdShade
 
-from . import site
+from . import items, site
 
 RACKS = "/World/Zone/Racks"
 TOTES = "/World/Totes"
@@ -55,7 +55,7 @@ def read_slots(stage, cfg):
 
 
 def define_shape(stage, cfg):
-    """위가 열린 상자 모양 + 보이지 않는 상자 충돌체. 원점은 바닥 중심."""
+    """위가 열린 상자. 바닥과 벽마다 충돌체가 있어 안에 물건이 들어간다. 원점은 바닥 중심."""
     depth, width, h = cfg["size"]
     stage.CreateClassPrim(TOTE_CLASS)
     mat = UsdShade.Material.Define(stage, TOTE_CLASS + "/material")
@@ -69,16 +69,13 @@ def define_shape(stage, cfg):
         c.AddTranslateOp().Set(Gf.Vec3d(*pos))
         c.AddScaleOp().Set(Gf.Vec3f(*size))
         c.CreateDisplayColorAttr([Gf.Vec3f(*color)])
-        return c
+        UsdPhysics.CollisionAPI.Apply(c.GetPrim())
+        UsdShade.MaterialBindingAPI.Apply(c.GetPrim()).Bind(mat, materialPurpose="physics")
 
     box("bottom", (width, depth, WALL), (0, 0, WALL / 2))
     for i, s in enumerate((-1, 1)):
         box(f"side_{i}", (WALL, depth, h), (s * (width - WALL) / 2, 0, h / 2))
         box(f"end_{i}", (width, WALL, h), (0, s * (depth - WALL) / 2, h / 2), (0.1, 0.3, 0.6))
-    col = box("collider", (width, depth, h), (0, 0, h / 2))
-    col.CreatePurposeAttr("guide")
-    UsdPhysics.CollisionAPI.Apply(col.GetPrim())
-    UsdShade.MaterialBindingAPI.Apply(col.GetPrim()).Bind(mat, materialPurpose="physics")
 
 
 def add_totes(stage, cfg):
@@ -91,6 +88,7 @@ def add_totes(stage, cfg):
     chosen = set(rng.sample(names, round(len(names) * cfg["fill"])))
     placed = {}
     define_shape(stage, cfg)
+    items.define(stage)
     UsdGeom.Xform.Define(stage, TOTES)
     for name in names:
         if name in chosen:
@@ -115,4 +113,5 @@ def add_tote(stage, tid, pos, mass, slot="", yaw=0.0):
     shape = stage.DefinePrim(f"{TOTES}/{tid}/shape", "Xform")
     shape.GetReferences().AddInternalReference(TOTE_CLASS)
     shape.SetInstanceable(True)
+    items.fill(stage, f"{TOTES}/{tid}")
     return f"{TOTES}/{tid}"
