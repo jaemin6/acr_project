@@ -103,9 +103,13 @@ cd isaac
 
 ### ROS 2 (Humble)
 
-![RViz2](isaac/docs/images/04_rviz.png)
+![RViz2](isaac/docs/videos/07_rviz_goal.gif)
 
-파란 선은 P40 이 미리 점유한 길, 동그라미는 목적지입니다. 회색은 랙, 검은색은 기둥입니다. (화면은 가짜 로봇 12대로 확인할 때 찍은 것)
+Isaac Sim 과 연결한 RViz2 화면입니다. `2D Goal Pose` 로 바닥을 찍으면 가까운 P40 한 대가 하던 일을 마치고 그 자리로 갑니다. ([영상](isaac/docs/videos/07_rviz_goal.mp4), 빠르게 돌린 것)
+
+- 파란 선은 P40 이 미리 점유한 길, 동그라미는 목적지
+- 파란색 일하는 P40, 보라색 일이 없는 P40, 주황색 RS6, 초록색 충전 중
+- 회색은 랙, 검은색은 기둥
 
 ```bash
 ~/isaac-sim/python.sh main.py --ros                  # 터미널 1
