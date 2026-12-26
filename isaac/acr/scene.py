@@ -45,8 +45,19 @@ def add_robot(stage, name, rtype, start):
     x, y, yaw = start
     xf = UsdGeom.Xform.Define(stage, f"/World/{name}")
     xf.GetPrim().GetReferences().AddReference(rtype["usd"], rtype["prim"])
+    keep_awake(stage, str(xf.GetPath()))
     xf.AddTranslateOp().Set(Gf.Vec3d(x, y, 0.0))
     xf.AddRotateZOp().Set(float(yaw))
+
+
+def keep_awake(stage, root):
+    """가만히 서 있어도 물리 계산에서 빠지지 않게 한다. 잠든 P40 의 토트를 암이 건드리면 리프트가 힘을 잃고 내려앉았다"""
+    from pxr import PhysxSchema, Usd, UsdPhysics
+    for p in Usd.PrimRange(stage.GetPrimAtPath(root)):
+        if p.HasAPI(UsdPhysics.ArticulationRootAPI):
+            a = PhysxSchema.PhysxArticulationAPI.Apply(p)
+            a.CreateSleepThresholdAttr(0.0)
+            a.CreateStabilizationThresholdAttr(0.0)
 
 
 def set_camera():
@@ -65,6 +76,7 @@ def add_arms(stage):
             path = f"/World/Arms/{p.GetName()}"
             xf = UsdGeom.Xform.Define(stage, path)
             xf.GetPrim().GetReferences().AddReference(PANDA)
+            keep_awake(stage, str(xf.GetPath()))
             xf.ClearXformOpOrder()
             xf.AddTranslateOp().Set(Gf.Vec3d(*p.GetAttribute("acr:arm").Get()))
             # 바닥 고정 관절은 월드 좌표를 쓰므로 받침대 위치로 옮긴다
