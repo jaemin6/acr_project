@@ -19,6 +19,17 @@ FRONT, OTHER = 0, 1   # 앞 토트를 잠깐 싣는 로봇 선반, 들고 있던
 
 class SiteMission(Mission):
     CLEAR_X, ROAD_X, STOP_X = RS6_CLEAR_X, RS6_ROAD_X, RS6_STOP_X
+    cells = {}            # 작업대 이름 -> 프랑카 암 (acr/arm_cell.py)
+
+    def __init__(self, env, robots, cfg):
+        from .arm_cell import make_cells
+        self.cells = make_cells(env, cfg, self.log)
+        super().__init__(env, robots, cfg)
+
+    def step(self, dt):
+        super().step(dt)
+        for cell in self.cells.values():
+            cell.step(dt)
 
     def start(self):
         points, lines = roads(len(self.aisles))
@@ -28,6 +39,8 @@ class SiteMission(Mission):
         self.loaded = {}
         self.freed, self.since, self.tried = {}, {}, {}     # 통로가 빈 시각, P40 이 기다리기 시작한 시각, 마지막으로 길을 물은 시각
         self.shelf = {}                                  # RS6 -> 로봇 선반에 잠깐 실은 토트
+        for cell in self.cells.values():
+            cell.reset()
         super().start()
         low = AISLE_W / 2 + LOW_ROW
         docks = {self.node(s.dock) for s in self.stations} | {p for c in P40_CHARGERS for p in c}
@@ -100,6 +113,7 @@ class SiteMission(Mission):
         if front:
             yield from self.stash(fork, front, FRONT)
             self.shelf[bot.name] = front
+            self.log(f"{bot.name}: 앞 토트 {self.label(front)} 를 로봇 선반에 실음 ({job.src.id} 를 꺼내려고)")
         yield from fork.take(job.tote)
         self.leave(job.tote, job.src)
         yield from self.rs6_goto(bot, fork, k, yaw, job.dst.pos)
@@ -123,6 +137,7 @@ class SiteMission(Mission):
             yield from fork.take(front)
             yield from fork.put(back)
             del self.shelf[bot.name]
+            self.log(f"{bot.name}: 앞 토트 {self.label(front)} 를 제자리로 ({self.pair(job.src, 1)})")
 
     def stash(self, fork, tote, shelf):
         yield from fork.take(tote)
@@ -269,8 +284,11 @@ class SiteMission(Mission):
         yield from bot.face(self.straight(bot, 0.0))
         self.state[name] = "작업대"
         self.log(f"{job.dst.name}: {self.label(job.tote)} 작업 시작")
+        cell = self.cells.get(job.dst.name)
+        if cell:
+            yield from cell.take_from(job.tote)          # 암이 물건을 꺼내 들 때까지
         t0 = self.t
-        while self.t - t0 < self.flow["work_sec"]:
+        while not cell and self.t - t0 < self.flow["work_sec"]:
             yield
         self.add("picked")
         if self.rng.random() >= self.flow["return_ratio"]:

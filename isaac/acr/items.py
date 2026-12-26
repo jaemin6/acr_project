@@ -23,10 +23,11 @@ class Item:
 
 
 def layout(k):
-    """k 번째 배치. 상자가 적어도 3개는 들어 있다"""
+    """k 번째 배치. 상자가 적어도 3개이고, 암이 양쪽 방향에서 모두 닿는 가운데 줄은 항상 상자다"""
     rng, out = random.Random(1000 + k), []
-    shapes = ["box"] * 3 + [rng.choice(("box", "can")) for _ in CELLS[3:]]
-    rng.shuffle(shapes)
+    side = ["box"] + [rng.choice(("box", "can")) for _ in range(3)]
+    rng.shuffle(side)
+    shapes = side[:2] + ["box", "box"] + side[2:]
     for (x, y), shape in zip(CELLS, shapes):
         h = rng.uniform(0.05, 0.10)
         if shape == "box":

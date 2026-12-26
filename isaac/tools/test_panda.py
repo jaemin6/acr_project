@@ -46,6 +46,6 @@ check("토트 안에 닿음", lost == 0, f"못 닿는 곳 {lost}, 관절 여유 
 lost, room = reach([(PACK[0] + x, PACK[1] + y, h) for x in (-0.13, 0, 0.13) for y in (-0.06, 0.06) for h in (PACK_Z + 0.03, PACK_Z + PACK_H + 0.15)])
 check("포장 상자에 닿음", lost == 0, f"못 닿는 곳 {lost}, 관절 여유 {math.degrees(room):.0f}도")
 # 토트가 어느 쪽으로 돌아서 와도 가운데나 먼 줄에 상자가 있어야 한다
-none = [k for k in range(KINDS) for side in (1, -1) if not any(i.shape == "box" and side * i.pos[1] > -0.1 for i in layout(k))]
-check("집을 상자가 항상 있음", not none, f"{KINDS}가지 배치 중 없는 것 {none}")
+none = [k for k in range(KINDS) for side in (1, -1) if not any(i.shape == "box" and side * i.pos[1] > -0.1 and side * i.pos[1] < 0.1 for i in layout(k))]
+check("가운데 줄에 상자가 항상 있음", not none, f"{KINDS}가지 배치 중 없는 것 {none}")
 sys.exit(bad > 0)
