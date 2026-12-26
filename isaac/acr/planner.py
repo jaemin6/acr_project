@@ -12,7 +12,7 @@ from .traffic import gap
 
 CLEARANCE = 0.78      # 두 P40 의 중심 사이 최소 거리. 둘 다 제자리에서 돌아도 닿지 않는다 (회전 반경 0.39)
 SLOT = 0.5            # 계획할 때의 시간 단위 (초)
-SPEED, STOP_SEC, TURN_SEC = 1.0, 0.5, 1.5         # 예상 시간 계산용: 평균 속도, 서고 출발하는 시간, 90도 도는 시간
+SPEED, STOP_SEC, TURN_SEC = 1.0, 0.5, 1.5         # 예상 시간 계산용: 평균 속도 (로봇에 맞게 Planner 에 넘긴다), 서고 출발하는 시간, 90도 도는 시간
 HORIZON = 240         # 이만큼(칸) 앞까지만 찾는다
 
 
@@ -27,7 +27,8 @@ class Step:
 
 
 class Planner:
-    def __init__(self, points, lines):
+    def __init__(self, points, lines, speed=SPEED):
+        self.speed = speed
         self.near = {p: [] for p in points}
         for a, b in lines:
             self.near[a].append(b)
@@ -128,7 +129,7 @@ class Planner:
             return None
 
         def rest(p):
-            return far[p] / SPEED / SLOT
+            return far[p] / self.speed / SLOT
         heap = [(rest(start), 0, start, "")]
         came = {(start, "", 0): None}
         while heap:
@@ -152,7 +153,7 @@ class Planner:
                     if q not in goals and not allowed(q):
                         continue
                     turn = "x" if abs(q[0] - p[0]) > abs(q[1] - p[1]) else "y"
-                    dk = math.ceil((math.dist(p, q) / SPEED + (STOP_SEC + TURN_SEC if turn != axis else 0.0)) / SLOT)
+                    dk = math.ceil((math.dist(p, q) / self.speed + (STOP_SEC + TURN_SEC if turn != axis else 0.0)) / SLOT)
                 key = (q, turn, k + dk)
                 if key in came or not free((p, q), t, t + dk * SLOT):
                     continue

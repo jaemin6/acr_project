@@ -9,7 +9,15 @@ totes:
   fill: 0.25                 # 보관 자리 2944곳 중 약 740개. 더 채우면 느려진다
 
 flow:
-  return_ratio: 1.0          # 이 구역에는 출고 레일이 없어 작업한 토트는 모두 랙으로 돌아간다
+  orders_ahead: 3            # P40 이 놀지 않게 PPS 3곳 분량보다 3개 더 미리 꺼내 둔다
+  return_ratio: 0.5          # 작업한 토트의 절반은 랙으로, 나머지는 출고 레일로 간다
+
+types:
+  p40:
+    vmax: 3.0
+    wmax: 2.5
+    acc: 3.0
+    slow: 3.0                # 3 m/s 에서 멈추는 데 1.5 m 가 든다 (감속 3 m/s²)
 
 # P40 은 랙 밑(acr/site.py 의 P40_HOME), RS6 는 통로마다 한 대씩 서쪽을 보고 시작한다
 robots:
