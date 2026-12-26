@@ -11,9 +11,7 @@ from dataclasses import dataclass, field
 from .traffic import gap
 
 CLEARANCE = 0.78      # 두 P40 의 중심 사이 최소 거리. 둘 다 제자리에서 돌아도 닿지 않는다 (회전 반경 0.39)
-SLOT = 0.5            # 계획할 때의 시간 단위 (초)
 SPEED, STOP_SEC, TURN_SEC = 1.0, 0.5, 1.5         # 예상 시간 계산용: 평균 속도 (로봇에 맞게 Planner 에 넘긴다), 서고 출발하는 시간, 90도 도는 시간
-HORIZON = 240         # 이만큼(칸) 앞까지만 찾는다
 
 
 @dataclass
@@ -107,8 +105,19 @@ class Planner:
                 used[seg] = [(s.start, s.end) for _, _, s in busy if self.clash(seg, (s.a, s.b))]
             return used[seg]
 
-        def free(seg, t0, t1):
-            return not any(a < t1 and t0 < b for a, b in times(seg))
+        def gaps(p):
+            """p 에 서 있어도 되는 시간대 [(시작, 끝)]"""
+            if p not in open_:
+                out, t = [], now
+                for a, b in sorted(times((p, p))):
+                    if a > t:
+                        out.append((t, a))
+                    t = max(t, b)
+                if t < math.inf:
+                    out.append((t, math.inf))
+                open_[p] = out
+            return open_[p]
+        open_ = {}
 
         def shut(seg):
             """이미 서 있는 로봇이 떠날 계획이 없어 기다려도 열리지 않는 곳"""
@@ -128,37 +137,51 @@ class Planner:
         if start not in far:
             return None
 
-        def rest(p):
-            return far[p] / self.speed / SLOT
-        heap = [(rest(start), 0, start, "")]
-        came = {(start, "", 0): None}
+        def leave(seg, sec, t0, t1):
+            """t0 뒤에 sec 동안 구간을 지날 수 있는 가장 빠른 출발 시각. t1 까지 떠날 수 없으면 None"""
+            t = t0
+            for a, b in sorted(times(seg)):
+                if a < t + sec - 1e-9 and t < b - 1e-9:
+                    t = b
+            return t if t <= t1 else None
+        # 상태는 (자리, 향한 축, 몇 번째 빈 시간대). 같은 시간대 안에서는 가장 일찍 닿은 것만 남긴다
+        first = next((n for n, (a, b) in enumerate(gaps(start)) if a <= now < b), None)
+        if first is None:
+            return None
+        best, came, heap, done = {(start, "", first): now}, {}, [(far[start] / self.speed, now, start, "", first)], set()
         while heap:
-            _, k, p, axis = heapq.heappop(heap)
-            t = now + k * SLOT
-            if p in goals and free((p, p), t, math.inf):
-                steps, key = [], (p, axis, k)
-                while came[key]:
-                    prev = came[key]
-                    steps.append(Step(prev[0], key[0], (key[2] - prev[2]) * SLOT, now + prev[2] * SLOT, now + key[2] * SLOT))
-                    key = prev
-                return steps[::-1] + [Step(p, p, math.inf, t, math.inf)]
-            if k >= HORIZON:
+            _, t, p, axis, n = heapq.heappop(heap)
+            key = (p, axis, n)
+            if key in done:
                 continue
-            for q in [p] + self.near[p]:
-                if q == p:
-                    dk, turn = 1, axis
-                elif q not in far:
+            done.add(key)
+            until = gaps(p)[n][1]
+            if p in goals and until == math.inf:
+                steps, at = [Step(p, p, math.inf, t, math.inf)], t
+                while key in came:
+                    prev, go = came[key]
+                    steps.append(Step(prev[0], key[0], at - go, go, at))
+                    if go > best[prev] + 1e-9:
+                        steps.append(Step(prev[0], prev[0], go - best[prev], best[prev], go))
+                    key, at = prev, best[prev]
+                return steps[::-1]
+            for q in self.near[p]:
+                if q not in far or q not in goals and not allowed(q):
                     continue
-                else:
-                    if q not in goals and not allowed(q):
+                turn = "x" if abs(q[0] - p[0]) > abs(q[1] - p[1]) else "y"
+                sec = math.dist(p, q) / self.speed + (STOP_SEC + TURN_SEC if turn != axis else 0.0)
+                for m, (a, b) in enumerate(gaps(q)):
+                    k = (q, turn, m)
+                    if k in done or b < t + sec:
                         continue
-                    turn = "x" if abs(q[0] - p[0]) > abs(q[1] - p[1]) else "y"
-                    dk = math.ceil((math.dist(p, q) / self.speed + (STOP_SEC + TURN_SEC if turn != axis else 0.0)) / SLOT)
-                key = (q, turn, k + dk)
-                if key in came or not free((p, q), t, t + dk * SLOT):
-                    continue
-                came[key] = (p, axis, k)
-                heapq.heappush(heap, (k + dk + rest(q), k + dk, q, turn))
+                    if a > until + sec:
+                        break
+                    go = leave((p, q), sec, max(t, a - sec), until)
+                    if go is None:
+                        break
+                    if go + sec < b and go + sec < best.get(k, math.inf) - 1e-9:
+                        best[k], came[k] = go + sec, (key, go)
+                        heapq.heappush(heap, (go + sec + far[q] / self.speed, go + sec, q, turn, m))
         return None
 
     def commit(self, name, steps):

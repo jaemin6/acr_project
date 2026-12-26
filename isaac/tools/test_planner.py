@@ -42,10 +42,10 @@ def run(names, tasks, planner, rng, limit, noise=True):
             planner.idle.add(n)
             if n not in want and tasks[n]:
                 want[n] = tasks[n].pop(0)
+                planner.rule[n] = (lambda p: not under_rack(p, N)) if want[n][1] else (lambda p: True)      # 토트를 든 순간부터
                 since[n] = t
             if n in want and round(t / DT) % 5 == 0:
-                goal, loaded, _ = want[n]
-                planner.rule[n] = (lambda p: not under_rack(p, N)) if loaded else (lambda p: True)
+                goal = want[n][0]
                 if planner.request(n, goal, t):
                     longest = max(longest, t - since.pop(n))
         for n in names:
