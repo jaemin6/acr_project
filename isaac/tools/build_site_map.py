@@ -10,7 +10,7 @@ from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade, Vt
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from acr.qr import QR
 from acr.site import (BOXES_D, BOXES_X, EAST_DX, EAST_X, FRAME_W, FRAME_X, LOW_ROW, LOW_Z, PILLARS, PILLAR_SIZE,
-                      P40_CHARGERS, POST, POSTS_X, RACK_D, RACK_H, RS6_CHARGER_X, STORE_Z, WEST_X, aisle_y, bay_slots, floor, inbound_y, load,
+                      P40_CHARGERS, POST, POSTS_X, RACK_D, RACK_H, RS6_CHARGER_X, STORE_Z, WEST_X, aisle_y, bay_slots, floor, inbound_y, load, outbound_y,
                       pps_y, rack_rows)
 
 QR_SIZE, LINE = 0.072, 0.012
@@ -128,7 +128,7 @@ def racks(stage, box, aisles):
 
 
 def stations(stage, box, aisles):
-    """P40 이 서는 QR 은 모두 x = 0. PPS 는 틀과 박스 선반만 있고, 입고는 컨베이어와 레일이 있다"""
+    """P40 이 서는 QR 은 모두 x = 0. PPS 는 틀과 박스 선반만 있고, 입고와 출고는 컨베이어와 레일이 있다"""
     steel, dark, rubber = (0.55, 0.57, 0.60), (0.20, 0.22, 0.26), (0.06, 0.06, 0.07)
     green, orange, wood = (0.15, 0.65, 0.30), (0.95, 0.55, 0.05), (0.72, 0.55, 0.36)
 
@@ -168,20 +168,24 @@ def stations(stage, box, aisles):
             for n, (dx, dy, sx, sy) in enumerate(((0.205, 0, 0.01, 0.62), (-0.205, 0, 0.01, 0.62), (0, 0.305, 0.42, 0.01), (0, -0.305, 0.42, 0.01))):
                 box(f"{root}/box_{m}_side_{n}", (sx, sy, 0.30), (bx + dx, by + dy, 0.77), wood)
 
-    for k, y in enumerate(inbound_y(aisles), 1):
-        root, prim = start(f"IN_{k}", "inbound", y)
+    rails = [(f"IN_{k}", "inbound", y) for k, y in enumerate(inbound_y(aisles), 1)]
+    rails += [(f"OUT_{k}", "outbound", y) for k, y in enumerate(outbound_y(aisles), 1)]
+    for name, kind, y in rails:
+        root, prim = start(name, kind, y)
+        accent = green if kind == "inbound" else orange
         x1 = -0.35                                   # 컨베이어 동쪽 끝
         prim.CreateAttribute("acr:beltEnd", Sdf.ValueTypeNames.Float3).Set(Gf.Vec3f(x1 - BELT_L + 0.35, y, LOW_Z))
         belt(root + "/belt", (BELT_L, 0.50, 0.06), (x1 - BELT_L / 2, y, LOW_Z - 0.03))
         for m, side in enumerate((1, -1)):
             belt(f"{root}/rail_{m}", (0.66, RAIL_OUT - RAIL_IN, RAIL_T), (0, y + side * (RAIL_IN + RAIL_OUT) / 2, LOW_Z - RAIL_T / 2))
-            box(f"{root}/dock_wall_{m}", (0.66, 0.02, LOW_Z + 0.03), (0, y + side * 0.325, (LOW_Z + 0.03) / 2), green)
-            box(f"{root}/stop_{m}", (0.01, 0.07, 0.02), (0.315, y + side * 0.205, LOW_Z + 0.01), (0.9, 0.1, 0.1))
+            box(f"{root}/dock_wall_{m}", (0.66, 0.02, LOW_Z + 0.03), (0, y + side * 0.325, (LOW_Z + 0.03) / 2), accent)
+            if kind == "inbound":                        # 들어온 토트를 도크 끝에서 세우는 턱
+                box(f"{root}/stop_{m}", (0.01, 0.07, 0.02), (0.315, y + side * 0.205, LOW_Z + 0.01), (0.9, 0.1, 0.1))
             box(f"{root}/belt_side_{m}", (BELT_L, 0.03, 0.12), (x1 - BELT_L / 2, y + side * 0.265, LOW_Z - 0.02), steel)
             for n in range(3):
                 box(f"{root}/belt_leg_{m}_{n}", (0.05, 0.05, LOW_Z - 0.08), (x1 - 0.1 - n * (BELT_L - 0.2) / 2, y + side * 0.265, (LOW_Z - 0.08) / 2), dark)
             box(f"{root}/gate_{m}", (0.12, 0.10, 1.3), (x1 - BELT_L + 0.7, y + side * 0.36, 0.65), dark)
-        box(root + "/gate_top", (0.12, 0.82, 0.12), (x1 - BELT_L + 0.7, y, 1.3), green)
+        box(root + "/gate_top", (0.12, 0.82, 0.12), (x1 - BELT_L + 0.7, y, 1.3), accent)
 
 
 def chargers(stage, box, aisles):

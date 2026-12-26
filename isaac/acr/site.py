@@ -122,6 +122,11 @@ def inbound_y(aisles):
     return [y for y in (0.0, 1.56, 9.2) if y <= (aisles - 1) * PITCH + 1e-6]
 
 
+def outbound_y(aisles):
+    """출고 레일의 y. 입고처럼 도면의 이 구역에는 없어 임시로 두었다"""
+    return [y for y in (7.64,) if y <= (aisles - 1) * PITCH + 1e-6]
+
+
 # ===== 충전소 (임시 위치): 도면의 이 구역에는 없어 빈 바닥에 두었다 =====
 P40_CHARGERS = [((x, -1.56), (x, -2.26)) for x in (0.8, 2.564, 4.164)]        # (앞 QR, 충전하는 자리)
 RS6_ROAD_X = 17.36                               # RS6 가 옆 통로로 넘어가는 길: 세로길의 가운데 QR
@@ -157,7 +162,7 @@ def floor(aisles):
 def roads(aisles):
     """P40 이 다닐 수 있는 길. 바닥 선에서 벽이나 기둥에 걸리는 곳을 뺀다"""
     points, lines = floor(aisles)
-    docks = [(0.0, y) for y in inbound_y(aisles)]    # 입고 레일은 양옆이 벽이라 동쪽으로만 드나든다
+    docks = [(0.0, y) for y in inbound_y(aisles) + outbound_y(aisles)]    # 입출고 레일은 양옆이 벽이라 동쪽으로만 드나든다
 
     def blocked(a, b):
         if any(d in (a, b) for d in docks) and a[0] == b[0]:
