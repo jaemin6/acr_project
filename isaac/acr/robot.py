@@ -8,6 +8,7 @@ from .localizer import Localizer
 from .qr import Reader, find_qr
 
 SIDE_MARGIN = 0.05
+ROAD_MARGIN = 0.02    # 점유한 길을 따라갈 때. 도면 맵의 랙 다리는 차체 옆 40 mm 에 있다
 WP_TOL = 0.15          # 목표에 도착했다고 보는 거리
 TURN_ONLY_ERR = 0.15   # 방향 오차가 이보다 크면 제자리 회전
 INF = float("inf")
@@ -92,6 +93,7 @@ class Robot:
         c = self.cfg
         inv = self.env.pose(self.base).GetInverse()
         front, back, pts = (INF, ""), (INF, ""), []
+        side = c["half_w"] + (SIDE_MARGIN if self.limit is None else ROAD_MARGIN)
         for L in self.lidars:
             m = self.env.pose(L["path"])
             o = m.ExtractTranslation()
@@ -106,7 +108,7 @@ class Robot:
                 p = o + d * h[0]
                 pts.append(p)
                 r = inv.Transform(p)
-                if abs(r[1]) <= c["half_w"] + SIDE_MARGIN:
+                if abs(r[1]) <= side:
                     if r[0] > c["front"]:
                         front = min(front, (r[0] - c["front"], h[1]))
                     elif r[0] < -c["back"]:
@@ -184,8 +186,9 @@ class Robot:
             self.cmd = (0.0, clamp(3.0 * err, -lim, lim))
             yield
 
-    def line(self, x, y, yaw, vmax=None, safe=True, tol=0.004):
-        """yaw 방향을 유지하며 (x, y) 까지 직선으로 간다. 목표가 뒤에 있으면 후진한다"""
+    def line(self, x, y, yaw, vmax=None, safe=True, tol=0.004, within=False):
+        """yaw 방향을 유지하며 (x, y) 까지 직선으로 간다. 목표가 뒤에 있으면 후진한다.
+        within 이면 라이다로 (x, y) 까지만 본다. 그 뒤에 선 로봇은 길을 점유할 때 이미 피했다"""
         vmax = min(vmax or self.cfg["vmax"], self.cfg["vmax"])
         ux, uy = math.cos(yaw), math.sin(yaw)
         while True:
@@ -199,7 +202,7 @@ class Robot:
             # 직선으로 되돌아가는 방향으로 조금 틀고, 목표 가까이에서는 방향만 맞춘다
             turn = -clamp(1.5 * left, -0.3, 0.3) * math.copysign(min(1.0, abs(along) / 0.3), v)
             self.cmd = (v, clamp(2.5 * wrap(yaw + turn - a), -self.cfg["wmax"], self.cfg["wmax"]))
-            self.safe = safe
+            self.safe, self.limit = safe, abs(along) if within else None
             yield
 
     def go(self, x, y, vmax=None):
